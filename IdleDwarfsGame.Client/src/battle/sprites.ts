@@ -102,6 +102,11 @@ const atlasMeta: Record<string, AtlasMeta> = atlasMetaContext.keys().length ? at
 const atlasUrls = new Map(atlasContext.keys().map(path => [path.split('/').pop() ?? '', atlasContext(path) as string]));
 const atlasBySheet = new Map<string, SpriteAtlas>();
 
+// Маски зон окрасов (tools/sprite-masks.js): тот же размер и раскладка, что у атласа; есть пока только у дворфов
+const maskContext = require.context('../assets/sprite-masks', false, /\.webp$/);
+const maskUrls = new Map(maskContext.keys().map(path => [path.split('/').pop() ?? '', maskContext(path) as string]));
+const maskBySheet = new Map<string, string>();
+
 // "dwarf_idle" -> все листы этой анимации
 const index = new Map<string, SpriteSheet[]>();
 Object.keys(atlasMeta)
@@ -127,6 +132,8 @@ Object.keys(atlasMeta)
     const zoom = (spriteMeta[name]?.zoom ?? 1) * (draw?.size ?? 1);
     if (zoom !== 1) zoomByUrl.set(url, zoom);
     atlasBySheet.set(url, { ...atlasMeta[name], url });
+    const mask = maskUrls.get(name.replace(/\.png$/, '.webp'));
+    if (mask) maskBySheet.set(url, mask);
   });
 
 export const getSpriteZoom = (url: string): number => zoomByUrl.get(url) ?? 1;
@@ -142,6 +149,9 @@ export const getUnitHead = (unitType?: string): number | undefined => UNIT_DRAW[
 
 // Атлас листа по его адресу из getSpriteVariants
 export const getSpriteAtlas = (url: string): SpriteAtlas | undefined => atlasBySheet.get(url);
+
+// Маска зон окрасов листа (адрес картинки) или undefined — маски нет, зоны ищутся по цвету
+export const getSpriteMask = (url: string): string | undefined => maskBySheet.get(url);
 
 // Лист для ранга героя. Если точного нет — берём ближайший: сначала того же цвета, потом запасного, потом того же уровня.
 // Юниты без своих спрайтов рисуются дворфами

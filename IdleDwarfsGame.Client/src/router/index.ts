@@ -37,6 +37,13 @@ const routes: Array<RouteRecordRaw> = [
     name: 'fx-concepts',
     component: () => import(/* webpackChunkName: "fx-concepts" */ '@/views/FxConceptsView.vue')
   },
+  // Лаборатория окрасов дворфов: перекраска зон спрайта шейдером, веса и редкость окрасов (в меню её нет)
+  {
+    path: '/dwarf-patterns',
+    name: 'dwarf-patterns',
+    component: () => import(/* webpackChunkName: "dwarf-patterns" */ '@/views/DwarfPatternsView.vue'),
+    meta: { standalone: true }
+  },
   // Тестовая страница компонентов (в меню её нет)
   {
     path: '/testpage',

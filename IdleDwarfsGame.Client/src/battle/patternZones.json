@@ -1,0 +1,524 @@
+{
+  "basic-1": [
+    {
+      "name": "Борода",
+      "hue": 28,
+      "width": 22,
+      "satMin": 0.2,
+      "satMax": 0.75,
+      "valMin": 0.15,
+      "valMax": 0.8,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "red-2": [
+    {
+      "name": "Борода и меч",
+      "hue": 355,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.2,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "red-3": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 2,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.2,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "red-4": [
+    {
+      "name": "Борода и пламя",
+      "hue": 20,
+      "width": 24,
+      "satMin": 0.45,
+      "satMax": 1,
+      "valMin": 0.6,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня",
+      "hue": 10,
+      "width": 30,
+      "satMin": 0.25,
+      "satMax": 1,
+      "valMin": 0.05,
+      "valMax": 0.58,
+      "soft": 0.06
+    }
+  ],
+  "blue-2": [
+    {
+      "name": "Борода и меч",
+      "hue": 225,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.2,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "blue-3": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 210,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.2,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "blue-4": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 205,
+      "width": 28,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.76,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня",
+      "hue": 205,
+      "width": 28,
+      "satMin": 0.2,
+      "satMax": 1,
+      "valMin": 0.05,
+      "valMax": 0.76,
+      "soft": 0.06
+    }
+  ],
+  "yellow-2": [
+    {
+      "name": "Борода и меч",
+      "hue": 35,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.2,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "yellow-3": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 47,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.2,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "yellow-4": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 52,
+      "width": 28,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.74,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня",
+      "hue": 52,
+      "width": 28,
+      "satMin": 0.2,
+      "satMax": 1,
+      "valMin": 0.05,
+      "valMax": 0.74,
+      "soft": 0.06
+    }
+  ],
+  "green-2": [
+    {
+      "name": "Борода и меч",
+      "hue": 152,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.2,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "green-3": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 152,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.2,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "green-4": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 135,
+      "width": 40,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.55,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня",
+      "hue": 135,
+      "width": 40,
+      "satMin": 0.2,
+      "satMax": 1,
+      "valMin": 0.05,
+      "valMax": 0.55,
+      "soft": 0.06
+    }
+  ],
+  "purple-2": [
+    {
+      "name": "Борода и меч",
+      "hue": 265,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.12,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "purple-3": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 272,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.12,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "purple-4": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 265,
+      "width": 28,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.5,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня",
+      "hue": 265,
+      "width": 28,
+      "satMin": 0.2,
+      "satMax": 1,
+      "valMin": 0.05,
+      "valMax": 0.5,
+      "soft": 0.06
+    }
+  ],
+  "white-2": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.14,
+      "valMin": 0.62,
+      "valMax": 1,
+      "soft": 0.05
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "white-3": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.14,
+      "valMin": 0.62,
+      "valMax": 1,
+      "soft": 0.05
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "white-4": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.78,
+      "valMax": 1,
+      "soft": 0.05
+    },
+    {
+      "name": "Броня",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.25,
+      "valMin": 0.25,
+      "valMax": 0.78,
+      "soft": 0.05
+    }
+  ],
+  "violet-2": [
+    {
+      "name": "Борода и меч",
+      "hue": 285,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.2,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "violet-3": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 278,
+      "width": 24,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.2,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ],
+  "violet-4": [
+    {
+      "name": "Борода и кристаллы",
+      "hue": 277,
+      "width": 28,
+      "satMin": 0.3,
+      "satMax": 1,
+      "valMin": 0.62,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня",
+      "hue": 277,
+      "width": 28,
+      "satMin": 0.2,
+      "satMax": 1,
+      "valMin": 0.05,
+      "valMax": 0.62,
+      "soft": 0.06
+    }
+  ],
+  "rainbow-4": [
+    {
+      "name": "Радужные кристаллы",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0.45,
+      "satMax": 1,
+      "valMin": 0.5,
+      "valMax": 1,
+      "soft": 0.06
+    },
+    {
+      "name": "Броня (не красится)",
+      "hue": 0,
+      "width": 180,
+      "satMin": 0,
+      "satMax": 0.2,
+      "valMin": 0.18,
+      "valMax": 0.8,
+      "soft": 0.05,
+      "off": true
+    }
+  ]
+}
