@@ -15,6 +15,7 @@
         <div class="dp-row top">
           <button :class="{ active: view === 'element' }" @click="view = 'element'">Окрасы стихии</button>
           <button :class="{ active: view === 'negative' }" @click="view = 'negative'">Негативы 4 ур.</button>
+          <button :class="{ active: view === 'concept' }" title="Одна картинка с маской: окрасы градиентами по стихиям (src/battle/conceptLooks.json) на серой основе" @click="view = 'concept'">Картинка</button>
         </div>
         <div class="dp-canvas-wrap" :style="{ aspectRatio: `${W} / ${layout.height}` }">
           <canvas ref="canvasRef"></canvas>
@@ -29,7 +30,9 @@
           <button v-for="item in ANIMATIONS" :key="item.key" :class="{ active: animKey === item.key }" @click="animKey = item.key">{{ item.title }}</button>
           <label class="dp-check"><input v-model="showMask" type="checkbox" /> Показать зоны (розовая A, голубая B)</label>
           <label class="dp-check" title="Выключить — зоны ищутся по цвету, как без масок (ползунки «Зоны листа»)"><input v-model="useMasks" type="checkbox" /> Маски зон</label>
+          <button v-if="view === 'element'" :class="{ active: editMask }" title="Править маску зон текущего листа (стихия, ранг, анимация) прямо здесь" @click="editMask = !editMask">✏️ Править маску</button>
         </div>
+        <MaskEditor v-if="editMask && view === 'element' && editSheetUrl" :sheet-url="editSheetUrl" @saved="onMaskSaved" @rebuilt="onMasksRebuilt" />
         <div v-if="view === 'element'" class="dp-row">
           <button class="primary" @click="rollCrowd">🎲 Нароллить толпу</button>
           <button @click="simulate">Симуляция 1000 роллов</button>
@@ -153,10 +156,15 @@
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { Application, Container, Graphics, ImageSource, Rectangle, Sprite, Texture, type TextureSource } from 'pixi.js';
 import { getSpriteAtlas, getSpriteMask, getSpriteUrl, getSpriteZoom, type SpriteAnimation, type SpriteAtlas, type SpriteColor } from '@/battle/sprites';
+import MaskEditor from '@/components/lab/MaskEditor.vue';
 import { DWARF_PALETTES, gradient, keep, paletteKey, rollPattern, type ColorPattern, type SheetPalette } from '@/battle/colorPatterns';
 import { RecolorSprite, type RecolorMode, type ZoneKey, type ZoneRecolor } from '@/services/pixiFx/units/recolor';
 import { RARITY_COLORS } from '@/components/inventory/lootStyles';
 import type { Rarity } from '@/models/types/Inventory';
+import conceptUrl from '@/assets/pattern-concepts/dwarf_concept_red.webp';
+import conceptMaskUrl from '@/assets/pattern-concepts/dwarf_concept_red_mask.webp';
+import conceptGreyUrl from '@/assets/pattern-concepts/dwarf_concept_red_grey.webp';
+import CONCEPT_LOOKS from '@/battle/conceptLooks.json';
 
 // ----- Ползунок -----
 
@@ -234,7 +242,7 @@ const loadPalettes = (): SheetPalette[] => {
 };
 
 const palettes = reactive<SheetPalette[]>(loadPalettes());
-const view = ref<'element' | 'negative'>('element');
+const view = ref<'element' | 'negative' | 'concept'>('element');
 const elementColor = ref<SpriteColor>('red');
 const elementPalettes = computed(() => palettes.filter(p => p.color === elementColor.value).sort((a, b) => a.level - b.level));
 const editLevel = ref(4);
@@ -249,6 +257,9 @@ const selectedByKey = reactive<Record<string, string>>(Object.fromEntries(palett
 const selectedId = computed(() => selectedByKey[paletteKey(palette.value)]);
 const selected = computed(() => palette.value.patterns.find(p => p.id === selectedId.value) ?? null);
 const animKey = ref('idle');
+// Редактор маски текущего листа (стихия и ранг панели, анимация сцены)
+const editMask = ref(false);
+const editSheetUrl = computed(() => { const a = ANIMATIONS.find(x => x.key === animKey.value) ?? ANIMATIONS[0]; return getSpriteUrl(a.animation, palette.value.color, palette.value.level, a.variant); });
 const showMask = ref(false);
 const useMasks = ref(true);
 const copiedZones = ref(false);
@@ -438,6 +449,10 @@ interface Slot {
   y: number;
   size: number;
   phase: number;
+  // Картинка-концепт вместо листа анимации: цветная (для маски) или серая основа (для градиентов)
+  concept?: 'color' | 'grey';
+  // Окрас концепта градиентами (conceptLooks.json): pattern тогда 'look'
+  look?: ConceptLook;
 }
 
 interface Label {
@@ -465,7 +480,7 @@ const phases = Array.from({ length: 64 }, () => Math.floor(Math.random() * FRAME
 const patternById = (color: string, level: number, id: string | null) => {
   const p = paletteOf(color, level);
   if (!p || id === null) return null;
-  const real = id === 'selected' ? selectedByKey[paletteKey(p)] : id;
+  const real = id === 'selected' || id === 'mask' ? selectedByKey[paletteKey(p)] : id;
   return p.patterns.find(x => x.id === real) ?? null;
 };
 
@@ -507,6 +522,39 @@ const layout = computed(() => {
     });
     const height = Math.round(topH + 20 + n * (rowH + 10) + 10);
     return { slots, labels, plates, height };
+  }
+
+  // Картинка: сверху оригинал, серая основа, зоны маски и выбранный окрас панели; ниже — по ряду на стихию,
+  // в ряду её окрасы градиентами на серой основе (src/battle/conceptLooks.json)
+  if (view.value === 'concept') {
+    const p = palette.value;
+    const pattern = patternById(p.color, p.level, 'selected');
+    const colW = W / 4;
+    const size = colW * 0.92;
+    const cellH = size + 34;
+    const head: [string, string | null, 'color' | 'grey', string, string | undefined][] = [
+      ['o', null, 'color', 'Оригинал (для маски)', undefined],
+      ['g', null, 'grey', 'Серая основа', undefined],
+      ['m', 'mask', 'color', 'Зоны: A розовая, B голубая, C жёлтая', undefined],
+      ['p', 'selected', 'color', `Панель: ${elementTitle(p.color)} ${p.level} ур. · ${pattern?.name ?? '—'}`, pattern ? rarityColor(pattern.rarity) : undefined],
+    ];
+    head.forEach(([key, id, concept, text, color], i) => {
+      const x = (i + 0.5) * colW;
+      plates.push({ x: i * colW + 6, y: 8, w: colW - 12, h: cellH, color: 0x1a1d24 });
+      slots.push({ key: `k-${key}`, color: p.color, level: p.level, pattern: id, x, y: 30 + size / 2, size, phase: 0, concept });
+      labels.push({ key: `k-${key}`, x, y: 14, text, color, kind: 'small' });
+    });
+    CONCEPT_LOOKS.elements.forEach((element, r) => {
+      const top = 8 + cellH + 16 + r * (cellH + 10);
+      plates.push({ x: 8, y: top, w: W - 16, h: cellH, color: r % 2 ? 0x15171c : 0x191b21 });
+      labels.push({ key: `kr-${r}`, x: 14, y: top + 4, text: element.title, kind: 'row' });
+      element.looks.forEach((look, i) => {
+        const x = (i + 0.5) * colW;
+        slots.push({ key: `kl-${r}-${i}`, color: p.color, level: p.level, pattern: 'look', x, y: top + 26 + size / 2, size, phase: 0, concept: 'grey', look: look as ConceptLook });
+        labels.push({ key: `kl-${r}-${i}`, x, y: top + 6, text: look.name, kind: 'small' });
+      });
+    });
+    return { slots, labels, plates, height: Math.round(8 + cellH + 16 + CONCEPT_LOOKS.elements.length * (cellH + 10) + 8) };
   }
 
   // Негативы: колонки — дворфы 4-го ранга, ряды — оригинал и варианты негатива
@@ -578,6 +626,20 @@ let sheetToken = 0;
 const sheetCache = new Map<string, Promise<LoadedSheet | null>>();
 const loadedSources: ImageSource[] = [];
 
+// Маски, поправленные в редакторе (лист -> время правки): до пересборки страницы берутся с диска через dev-сервер
+const maskEdits = new Map<string, number>();
+const sheetName = (url: string) => /(dwarf_[a-z]+_lvl\d+_[a-z]+_\d+)/.exec(url)?.[1] ?? url;
+const onMaskSaved = (sheet: string) => {
+  maskEdits.set(sheet, Date.now());
+  for (const key of [...sheetCache.keys()]) if (sheetName(key) === sheet) sheetCache.delete(key);
+  void assignSheets();
+};
+const onMasksRebuilt = () => {
+  const now = Date.now();
+  for (const key of [...sheetCache.keys()]) if (/_lvl4_/.test(key)) { maskEdits.set(sheetName(key), now); sheetCache.delete(key); }
+  void assignSheets();
+};
+
 const loadSheet = (url: string): Promise<LoadedSheet | null> => {
   let promise = sheetCache.get(url);
   if (promise) return promise;
@@ -595,7 +657,8 @@ const loadSheet = (url: string): Promise<LoadedSheet | null> => {
       ? new Texture({ source, frame: new Rectangle(f[0] * sx, f[1] * sy, Math.max(1, f[2] * sx), Math.max(1, f[3] * sy)) })
       : null));
     let mask: TextureSource | null = null;
-    const maskUrl = getSpriteMask(url);
+    const edited = maskEdits.get(sheetName(url));
+    const maskUrl = edited ? `/__masks/file?sheet=${sheetName(url)}&v=${edited}` : getSpriteMask(url);
     if (maskUrl) {
       const maskImage = new Image();
       maskImage.src = maskUrl;
@@ -610,6 +673,43 @@ const loadSheet = (url: string): Promise<LoadedSheet | null> => {
   return promise;
 };
 
+// Картинка-концепт: один кадр на всю клетку, маска того же размера; цветная и серая основа — разные листы
+const conceptSheets = new Map<string, Promise<LoadedSheet | null>>();
+const loadConcept = (kind: 'color' | 'grey'): Promise<LoadedSheet | null> => {
+  const cached = conceptSheets.get(kind);
+  if (cached) return cached;
+  const promise = (async () => {
+    const decode = async (url: string) => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const source = new ImageSource({ resource: image, autoGenerateMipmaps: true, scaleMode: 'linear' });
+      loadedSources.push(source);
+      return { image, source };
+    };
+    const url = kind === 'grey' ? conceptGreyUrl : conceptUrl;
+    const [{ image, source }, mask] = await Promise.all([decode(url), decode(conceptMaskUrl)]);
+    const w = image.naturalWidth, h = image.naturalHeight, cell = Math.max(w, h);
+    const atlas: SpriteAtlas = { url, cell, width: w, height: h, frames: [[0, 0, w, h, (cell - w) / 2, (cell - h) / 2]] };
+    return { atlas, zoom: 1, frames: [new Texture({ source, frame: new Rectangle(0, 0, w, h) })], mask: mask.source };
+  })().catch(() => null);
+  conceptSheets.set(kind, promise);
+  return promise;
+};
+
+// Окрас концепта: градиенты зон A, B, C и общий для «остального» (контуры, ремни). Серая основа уже растянута
+// по яркости в каждой зоне (tools/concept-grey.js), поэтому градиент ложится на всю яркость 0..1
+interface ConceptLook {
+  name: string;
+  a: string[];
+  b: string[];
+  c: string[];
+}
+type Stops = [string, string, string, string];
+// С маской от ключей зон нужно только «зона включена»
+const CONCEPT_KEY: ZoneKey = { name: '', hue: 0, width: 180, satMin: 0, satMax: 1, valMin: 0, valMax: 1, soft: 0 };
+const lookGradient = (stops: string[]) => gradient(stops as Stops, 0, 1);
+
 const currentAnimation = () => ANIMATIONS.find(a => a.key === animKey.value) ?? ANIMATIONS[0];
 
 const assignSheets = async () => {
@@ -617,8 +717,9 @@ const assignSheets = async () => {
   const anim = currentAnimation();
   loading.value = true;
   await Promise.all(units.map(async unit => {
-    const url = getSpriteUrl(anim.animation, unit.slot.color, unit.slot.level, anim.variant);
-    const sheet = url ? await loadSheet(url) : null;
+    const concept = unit.slot.concept;
+    const url = concept ? null : getSpriteUrl(anim.animation, unit.slot.color, unit.slot.level, anim.variant);
+    const sheet = concept ? await loadConcept(concept) : url ? await loadSheet(url) : null;
     if (token === sheetToken) unit.sheet = sheet;
   }));
   if (token === sheetToken) {
@@ -630,12 +731,18 @@ const assignSheets = async () => {
 const applyFilters = () => {
   for (const unit of units) {
     if (!unit.recolor) continue;
+    const look = unit.slot.look;
+    if (look) {
+      unit.recolor.useMask = true;
+      unit.recolor.setLook([CONCEPT_KEY, CONCEPT_KEY], [lookGradient(look.a), lookGradient(look.b)], lookGradient(CONCEPT_LOOKS.rest), false, lookGradient(look.c));
+      continue;
+    }
     const { color, level, pattern: id } = unit.slot;
     const p = paletteOf(color, level);
     if (!p) continue;
     const pattern = patternById(color, level, id);
     const zones: [ZoneRecolor, ZoneRecolor] = pattern ? pattern.zones : [keep(), keep()];
-    const debug = showMask.value && id === 'selected';
+    const debug = id === 'mask' || (showMask.value && id === 'selected');
     unit.recolor.useMask = useMasks.value;
     unit.recolor.setLook(p.keys, zones, pattern?.rest ?? null, debug, pattern?.trim ?? null);
   }
@@ -652,7 +759,7 @@ const rebuild = () => {
   const next: LabUnit[] = [];
   for (const slot of slots) {
     const reuse = old.get(slot.key);
-    if (reuse && reuse.slot.color === slot.color && reuse.slot.level === slot.level && !!reuse.recolor === (slot.pattern !== null)) {
+    if (reuse && reuse.slot.color === slot.color && reuse.slot.level === slot.level && reuse.slot.concept === slot.concept && !!reuse.recolor === (slot.pattern !== null)) {
       reuse.slot = slot;
       reuse.root.position.set(slot.x, slot.y);
       old.delete(slot.key);
@@ -737,7 +844,7 @@ onMounted(async () => {
 });
 
 // Раскладка поменялась — пересобрать; поменялись только окрасы — перекрасить
-const layoutShape = computed(() => layout.value.slots.map(s => `${s.key}:${s.color}:${s.level}:${s.pattern === null}`).join('|') + layout.value.height);
+const layoutShape = computed(() => layout.value.slots.map(s => `${s.key}:${s.color}:${s.level}:${s.pattern === null}:${s.concept ?? ''}`).join('|') + layout.value.height);
 watch(layoutShape, rebuild);
 watch(layout, () => {
   const byKey = new Map(layout.value.slots.map(s => [s.key, s]));

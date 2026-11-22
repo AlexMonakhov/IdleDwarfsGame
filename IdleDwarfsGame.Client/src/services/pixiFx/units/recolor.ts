@@ -153,17 +153,22 @@ void main(void) {
   }
   vec3 c = tex.rgb / tex.a;
   vec3 hsv = rgb2hsv(c);
+  // Доли зон пикселя (в сумме не больше 1). Маска может быть мягкой (доли на границах зон) — зоны тогда смешиваются
+  // сложением долей; доля выключенной зоны остаётся как есть. mr — «всё остальное» (кожа, золото)
   float ma;
   float mb;
   float mc = 0.0;
+  float mr;
   if (uMisc.y > 0.5) {
     vec4 m = texture(uMask, vUV);
     ma = m.r * step(0.5, uHueA.w);
-    mb = m.g * step(0.5, uHueB.w) * (1.0 - ma);
-    mc = m.b * step(0.5, uMisc.z) * (1.0 - m.r) * (1.0 - m.g);
+    mb = m.g * step(0.5, uHueB.w);
+    mc = m.b * step(0.5, uMisc.z);
+    mr = clamp(1.0 - m.r - m.g - m.b, 0.0, 1.0);
   } else {
     ma = zoneMask(hsv, uHueA, uSvA);
     mb = zoneMask(hsv, uHueB, uSvB) * (1.0 - ma);
+    mr = 1.0 - ma - mb;
   }
   vec3 outc = c;
   if (uMisc.x > 0.5) {
@@ -172,11 +177,13 @@ void main(void) {
     outc = mix(outc, vec3(0.2, 0.85, 1.0), mb);
     outc = mix(outc, vec3(1.0, 0.82, 0.25), mc);
   } else {
-    if (ma > 0.0 && uModeA.y > 0.0) outc = mix(outc, recolor(c, hsv, uModeA, uLevelsA, uStopA0, uStopA1, uStopA2, uStopA3), ma * uModeA.y);
-    if (mb > 0.0 && uModeB.y > 0.0) outc = mix(outc, recolor(c, hsv, uModeB, uLevelsB, uStopB0, uStopB1, uStopB2, uStopB3), mb * uModeB.y);
-    if (mc > 0.0 && uModeC.y > 0.0) outc = mix(outc, recolor(c, hsv, uModeC, uLevelsC, uStopC0, uStopC1, uStopC2, uStopC3), mc * uModeC.y);
-    float mr = (1.0 - ma) * (1.0 - mb) * (1.0 - mc);
-    if (mr > 0.0 && uModeR.y > 0.0) outc = mix(outc, recolor(c, hsv, uModeR, uLevelsR, uStopR0, uStopR1, uStopR2, uStopR3), mr * uModeR.y);
+    vec3 acc = vec3(0.0);
+    float used = 0.0;
+    if (ma > 0.0) { acc += (uModeA.y > 0.0 ? mix(c, recolor(c, hsv, uModeA, uLevelsA, uStopA0, uStopA1, uStopA2, uStopA3), uModeA.y) : c) * ma; used += ma; }
+    if (mb > 0.0) { acc += (uModeB.y > 0.0 ? mix(c, recolor(c, hsv, uModeB, uLevelsB, uStopB0, uStopB1, uStopB2, uStopB3), uModeB.y) : c) * mb; used += mb; }
+    if (mc > 0.0) { acc += (uModeC.y > 0.0 ? mix(c, recolor(c, hsv, uModeC, uLevelsC, uStopC0, uStopC1, uStopC2, uStopC3), uModeC.y) : c) * mc; used += mc; }
+    if (mr > 0.0) { acc += (uModeR.y > 0.0 ? mix(c, recolor(c, hsv, uModeR, uLevelsR, uStopR0, uStopR1, uStopR2, uStopR3), uModeR.y) : c) * mr; used += mr; }
+    outc = acc + c * max(0.0, 1.0 - used);
   }
   finalColor = vec4(outc * tex.a, tex.a) * vColor;
 }
