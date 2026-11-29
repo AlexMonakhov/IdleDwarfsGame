@@ -13,6 +13,7 @@
     "sprites:masks": "node tools/sprite-masks.js",
     "sprites:masks4": "node tools/sprite-masks-lvl4.js",
     "sprites:mask-image": "node tools/sprite-mask-from-image.js",
+    "concept:anim": "node tools/concept-anim.js",
     "portraits": "node tools/portraits.js",
     "caves": "node tools/cave-backgrounds.js",
     "sounds:loop": "node tools/sound-loop.js",

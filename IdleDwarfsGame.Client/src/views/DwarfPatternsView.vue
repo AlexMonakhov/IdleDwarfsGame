@@ -25,14 +25,22 @@
           </div>
           <div v-if="loading" class="dp-loading">Загрузка листов…</div>
         </div>
+        <div v-if="view === 'concept'" class="dp-row">
+          <span class="dp-caption">Концепт</span>
+          <button v-for="item in CONCEPT_ANIMS" :key="item.key" :class="{ active: conceptAnim === item.key }" :title="item.hint" @click="conceptAnim = item.key">{{ item.title }}</button>
+          <span class="dp-caption">Кадр {{ shownFrame }}</span>
+          <button :class="{ active: paused }" title="Остановить анимацию, чтобы разглядеть маску" @click="paused = !paused">{{ paused ? '▶ Пуск' : '⏸ Пауза' }}</button>
+          <button title="Кадр назад" @click="stepFrame(-1)">◀</button>
+          <button title="Кадр вперёд" @click="stepFrame(1)">▶</button>
+        </div>
         <div class="dp-row">
           <span class="dp-caption">Анимация</span>
           <button v-for="item in ANIMATIONS" :key="item.key" :class="{ active: animKey === item.key }" @click="animKey = item.key">{{ item.title }}</button>
           <label class="dp-check"><input v-model="showMask" type="checkbox" /> Показать зоны (розовая A, голубая B)</label>
           <label class="dp-check" title="Выключить — зоны ищутся по цвету, как без масок (ползунки «Зоны листа»)"><input v-model="useMasks" type="checkbox" /> Маски зон</label>
-          <button v-if="view === 'element'" :class="{ active: editMask }" title="Править маску зон текущего листа (стихия, ранг, анимация) прямо здесь" @click="editMask = !editMask">✏️ Править маску</button>
+          <button v-if="view === 'element' && editLevel !== 4" :class="{ active: editMask }" title="Править маску зон текущего листа (стихия, ранг, анимация) прямо здесь" @click="editMask = !editMask">✏️ Править маску</button>
         </div>
-        <MaskEditor v-if="editMask && view === 'element' && editSheetUrl" :sheet-url="editSheetUrl" @saved="onMaskSaved" @rebuilt="onMasksRebuilt" />
+        <MaskEditor v-if="editMask && view === 'element' && editLevel !== 4 && editSheetUrl" :sheet-url="editSheetUrl" @saved="onMaskSaved" @rebuilt="onMasksRebuilt" />
         <div v-if="view === 'element'" class="dp-row">
           <button class="primary" @click="rollCrowd">🎲 Нароллить толпу</button>
           <button @click="simulate">Симуляция 1000 роллов</button>
@@ -165,6 +173,7 @@ import conceptUrl from '@/assets/pattern-concepts/dwarf_concept_red.webp';
 import conceptMaskUrl from '@/assets/pattern-concepts/dwarf_concept_red_mask.webp';
 import conceptGreyUrl from '@/assets/pattern-concepts/dwarf_concept_red_grey.webp';
 import CONCEPT_LOOKS from '@/battle/conceptLooks.json';
+import CONCEPT_ANIM_META from '@/assets/pattern-concepts/anim/concept-anim.json';
 
 // ----- Ползунок -----
 
@@ -226,6 +235,50 @@ const ANIMATIONS: { key: string; title: string; animation: SpriteAnimation; vari
 ];
 const NEGATIVE_IDS = ['negative-moon', 'negative-ash', 'negative-void'];
 
+// Анимации концепта (tools/concept-anim.js): атлас, маска и серая основа на анимацию; 'still' — одна картинка
+interface ConceptAnimMeta { title: string; anim: string; zoom: number; cell: number; width: number; height: number; frames: (number[] | null)[] }
+const conceptAnimSheets = (CONCEPT_ANIM_META as unknown as { sheets: Record<string, ConceptAnimMeta> }).sheets;
+const conceptAnimContext = require.context('../assets/pattern-concepts/anim', false, /\.webp$/);
+const conceptAnimUrls = new Map(conceptAnimContext.keys().map(key => [key.split('/').pop() ?? '', conceptAnimContext(key) as string]));
+// Рамка всех кадров анимации концепта в долях места юнита (slot.size) от его центра; null — картинка.
+// Кадр рисуется в клетке size * zoom с центром в точке юнита (см. drawFrame)
+const conceptBox = (anim: string) => {
+  const m = conceptAnimSheets[anim];
+  if (!m) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const f of m.frames) {
+    if (!f) continue;
+    x0 = Math.min(x0, f[4]); y0 = Math.min(y0, f[5]);
+    x1 = Math.max(x1, f[4] + f[2]); y1 = Math.max(y1, f[5] + f[3]);
+  }
+  const u = (v: number) => (v / m.cell - 0.5) * m.zoom;
+  return { cx: (u(x0) + u(x1)) / 2, cy: (u(y0) + u(y1)) / 2, w: u(x1) - u(x0), h: u(y1) - u(y0) };
+};
+// По idle считается место юнита для всех анимаций концепта; idle занимает такую долю подложки (остальное — под шлейфы)
+const CONCEPT_IDLE = 'concept_idle_1';
+const CONCEPT_FILL = 0.8;
+// Дворфы концепта по стихиям: свои покой и шаг (concept_{анимация}_{вариант}); у остальных стихий и в остальных
+// анимациях — dark (вариант '1')
+const CONCEPT_VARIANTS: Partial<Record<SpriteColor, { variant: string; title: string }>> = {
+  red: { variant: 'fire', title: 'огненный' },
+  blue: { variant: 'frost', title: 'ледяной' },
+  purple: { variant: '1', title: 'тёмный' },
+  violet: { variant: 'blood', title: 'кровавый' },
+};
+const conceptVariantOf = (color: string) => CONCEPT_VARIANTS[color as SpriteColor]?.variant ?? '1';
+// Лист анимации key (из dark) для дворфа варианта variant, если у него есть свой
+const conceptSheetFor = (key: string, variant: string) => {
+  const m = conceptAnimSheets[key];
+  const own = m && `concept_${m.anim}_${variant}`;
+  return own && variant !== '1' && conceptAnimSheets[own] ? own : key;
+};
+// Кнопки анимаций — листы dark и удары; листы стихий подставляются по ряду (conceptSheetFor)
+const CONCEPT_ANIMS = [
+  { key: 'still', title: 'Картинка', hint: 'Исходная картинка концепта с маской, нарисованной по оттенку' },
+  ...Object.entries(conceptAnimSheets).filter(([key]) => /_\d+$/.test(key))
+    .map(([key, m]) => ({ key, title: m.title, hint: `${key}: маска по кадрам (tools/concept-anim.js); у огня, льда и крови покой и шаг свои` })),
+];
+
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
 // Сохранённые правки поверх исходных: лист берётся из сохранённого, новые листы — из исходных
@@ -257,6 +310,10 @@ const selectedByKey = reactive<Record<string, string>>(Object.fromEntries(palett
 const selectedId = computed(() => selectedByKey[paletteKey(palette.value)]);
 const selected = computed(() => palette.value.patterns.find(p => p.id === selectedId.value) ?? null);
 const animKey = ref('idle');
+const conceptAnim = ref('still');
+// Пауза и шаг по кадрам (вид «Картинка»)
+const paused = ref(false);
+const shownFrame = ref(0);
 // Редактор маски текущего листа (стихия и ранг панели, анимация сцены)
 const editMask = ref(false);
 const editSheetUrl = computed(() => { const a = ANIMATIONS.find(x => x.key === animKey.value) ?? ANIMATIONS[0]; return getSpriteUrl(a.animation, palette.value.color, palette.value.level, a.variant); });
@@ -453,6 +510,10 @@ interface Slot {
   concept?: 'color' | 'grey';
   // Окрас концепта градиентами (conceptLooks.json): pattern тогда 'look'
   look?: ConceptLook;
+  // Дворф концепта (вариант листов: '1' — dark, 'fire', 'frost', 'blood')
+  conceptVariant?: string;
+  // Рамка, за которую юнит не рисуется (шлейфы атак концепта не налезают на соседей), в координатах сцены
+  clip?: { x: number; y: number; w: number; h: number };
 }
 
 interface Label {
@@ -502,7 +563,7 @@ const layout = computed(() => {
       plates.push({ x: ox + 6, y: 8, w: slotW - 12, h: topH, color: 0x1a1d24 }, { x: ox + slotW + 6, y: 8, w: slotW - 12, h: topH, color: 0x2a1a14 });
       slots.push({ key: `o-${p.level}`, color: p.color, level: p.level, pattern: null, x: ox + slotW / 2, y: topY, size: big, phase: 0 });
       slots.push({ key: `p-${p.level}`, color: p.color, level: p.level, pattern: 'selected', x: ox + slotW * 1.5, y: topY, size: big, phase: 0 });
-      labels.push({ key: `o-${p.level}`, x: ox + slotW / 2, y: 16, text: `${p.level} ур. · оригинал`, kind: 'big' });
+      labels.push({ key: `o-${p.level}`, x: ox + slotW / 2, y: 16, text: `${p.level} ур. · ${p.level === 4 ? 'концепт' : 'оригинал'}`, kind: 'big' });
       labels.push({ key: `p-${p.level}`, x: ox + slotW * 1.5, y: 16, text: `${p.level} ур. · ${showMask.value ? 'зоны' : pattern?.name ?? '—'}`, color: pattern ? rarityColor(pattern.rarity) : undefined, kind: 'big' });
     });
     const small = 190;
@@ -532,29 +593,57 @@ const layout = computed(() => {
     const colW = W / 4;
     const size = colW * 0.92;
     const cellH = size + 34;
+    // Размер и место юнита — по idle для всех анимаций, как на арене: клетка кадра = место юнита * zoom листа
+    // (sprite-meta / concept-anim.json), поэтому дворф в ударе того же размера, что в покое, а шлейфы выходят вокруг
+    // (за край подложки обрезаются). Картинка — как раньше, на всю клетку. У анимаций верхний блок — сетка 2x2
+    // У каждой стихии свой дворф (CONCEPT_VARIANTS): рамка idle у них разная (кровь стекает ниже, пламя шире),
+    // поэтому размер юнита общий — по самой крупной рамке, чтобы дворфы во всех рядах были одного роста, а центр — свой
+    const still = conceptAnim.value === 'still';
+    const boxOf = (variant: string) => (still ? null : conceptBox(conceptSheetFor(CONCEPT_IDLE, variant)));
+    const variants = [...new Set(['1', conceptVariantOf(p.color), ...CONCEPT_LOOKS.elements.map(e => conceptVariantOf(e.color))])];
+    const boxes = variants.map(boxOf).filter(b => !!b) as NonNullable<ReturnType<typeof conceptBox>>[];
+    const span = boxes.length ? { w: Math.max(...boxes.map(b => b.w)), h: Math.max(...boxes.map(b => b.h)) } : null;
+    const headCols = span ? 2 : 4;
+    const headW = W / headCols;
+    const headH = span ? Math.round(headW * 0.62) : cellH;
+    // Место юнита и его центр, чтобы рамка кадров встала по центру подложки под подписью
+    const place = (middleX: number, top: number, w: number, h: number, variant: string) => {
+      const box = boxOf(variant);
+      if (!box || !span) return { x: middleX, y: top + 22 + size / 2, size, conceptVariant: variant };
+      const unit = Math.min((w - 20) / span.w, (h - 30) / span.h) * CONCEPT_FILL;
+      return { x: middleX - box.cx * unit, y: top + 24 + (h - 30) / 2 - box.cy * unit, size: unit, conceptVariant: variant };
+    };
+    const headVariant = still ? '1' : conceptVariantOf(p.color);
+    const headTitle = still ? '' : ` · дворф ${CONCEPT_VARIANTS[p.color]?.title ?? 'тёмный'}`;
     const head: [string, string | null, 'color' | 'grey', string, string | undefined][] = [
-      ['o', null, 'color', 'Оригинал (для маски)', undefined],
+      ['o', null, 'color', `Оригинал (для маски)${headTitle}`, undefined],
       ['g', null, 'grey', 'Серая основа', undefined],
       ['m', 'mask', 'color', 'Зоны: A розовая, B голубая, C жёлтая', undefined],
       ['p', 'selected', 'color', `Панель: ${elementTitle(p.color)} ${p.level} ур. · ${pattern?.name ?? '—'}`, pattern ? rarityColor(pattern.rarity) : undefined],
     ];
     head.forEach(([key, id, concept, text, color], i) => {
-      const x = (i + 0.5) * colW;
-      plates.push({ x: i * colW + 6, y: 8, w: colW - 12, h: cellH, color: 0x1a1d24 });
-      slots.push({ key: `k-${key}`, color: p.color, level: p.level, pattern: id, x, y: 30 + size / 2, size, phase: 0, concept });
-      labels.push({ key: `k-${key}`, x, y: 14, text, color, kind: 'small' });
+      const col = i % headCols, row = Math.floor(i / headCols);
+      const x = (col + 0.5) * headW;
+      const top = 8 + row * (headH + 10);
+      const plate = { x: col * headW + 6, y: top, w: headW - 12, h: headH };
+      plates.push({ ...plate, color: 0x1a1d24 });
+      slots.push({ key: `k-${key}`, color: p.color, level: p.level, pattern: id, ...place(x, top, plate.w, headH, headVariant), phase: 0, concept, clip: plate });
+      labels.push({ key: `k-${key}`, x, y: top + 6, text, color, kind: 'small' });
     });
+    const headBottom = 8 + (4 / headCols) * (headH + 10) - 10;
     CONCEPT_LOOKS.elements.forEach((element, r) => {
-      const top = 8 + cellH + 16 + r * (cellH + 10);
+      const top = headBottom + 16 + r * (cellH + 10);
       plates.push({ x: 8, y: top, w: W - 16, h: cellH, color: r % 2 ? 0x15171c : 0x191b21 });
       labels.push({ key: `kr-${r}`, x: 14, y: top + 4, text: element.title, kind: 'row' });
+      const variant = still ? '1' : conceptVariantOf(element.color);
       element.looks.forEach((look, i) => {
         const x = (i + 0.5) * colW;
-        slots.push({ key: `kl-${r}-${i}`, color: p.color, level: p.level, pattern: 'look', x, y: top + 26 + size / 2, size, phase: 0, concept: 'grey', look: look as ConceptLook });
+        const clip = { x: i * colW + 8, y: top, w: colW - 8, h: cellH };
+        slots.push({ key: `kl-${r}-${i}`, color: p.color, level: p.level, pattern: 'look', ...place(x, top + 4, colW - 12, cellH - 4, variant), phase: 0, concept: 'grey', look: look as ConceptLook, clip });
         labels.push({ key: `kl-${r}-${i}`, x, y: top + 6, text: look.name, kind: 'small' });
       });
     });
-    return { slots, labels, plates, height: Math.round(8 + cellH + 16 + CONCEPT_LOOKS.elements.length * (cellH + 10) + 8) };
+    return { slots, labels, plates, height: Math.round(headBottom + 16 + CONCEPT_LOOKS.elements.length * (cellH + 10) + 8) };
   }
 
   // Негативы: колонки — дворфы 4-го ранга, ряды — оригинал и варианты негатива
@@ -674,26 +763,42 @@ const loadSheet = (url: string): Promise<LoadedSheet | null> => {
 };
 
 // Картинка-концепт: один кадр на всю клетку, маска того же размера; цветная и серая основа — разные листы
+// Анимация концепта: атлас (цветной или серая основа) и маска в тех же координатах, как листы игры
 const conceptSheets = new Map<string, Promise<LoadedSheet | null>>();
-const loadConcept = (kind: 'color' | 'grey'): Promise<LoadedSheet | null> => {
-  const cached = conceptSheets.get(kind);
+const decodeSource = async (url: string) => {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const source = new ImageSource({ resource: image, autoGenerateMipmaps: true, scaleMode: 'linear' });
+  loadedSources.push(source);
+  return { image, source };
+};
+const loadConcept = (kind: 'color' | 'grey', anim: string): Promise<LoadedSheet | null> => {
+  const cacheKey = `${kind}:${anim}`;
+  const cached = conceptSheets.get(cacheKey);
   if (cached) return cached;
+  const meta = conceptAnimSheets[anim];
   const promise = (async () => {
-    const decode = async (url: string) => {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      const source = new ImageSource({ resource: image, autoGenerateMipmaps: true, scaleMode: 'linear' });
-      loadedSources.push(source);
-      return { image, source };
-    };
+    const decode = decodeSource;
+    if (meta) {
+      const url = conceptAnimUrls.get(`${anim}${kind === 'grey' ? '_grey' : ''}.webp`);
+      const maskUrl = conceptAnimUrls.get(`${anim}_mask.webp`);
+      if (!url || !maskUrl) return null;
+      const [{ image, source }, mask] = await Promise.all([decode(url), decode(maskUrl)]);
+      const sx = image.naturalWidth / meta.width, sy = image.naturalHeight / meta.height;
+      const atlas: SpriteAtlas = { url, cell: meta.cell, width: meta.width, height: meta.height, frames: meta.frames as SpriteAtlas['frames'] };
+      const frames = meta.frames.map(f => (f
+        ? new Texture({ source, frame: new Rectangle(f[0] * sx, f[1] * sy, Math.max(1, f[2] * sx), Math.max(1, f[3] * sy)) })
+        : null));
+      return { atlas, zoom: meta.zoom, frames, mask: mask.source };
+    }
     const url = kind === 'grey' ? conceptGreyUrl : conceptUrl;
     const [{ image, source }, mask] = await Promise.all([decode(url), decode(conceptMaskUrl)]);
     const w = image.naturalWidth, h = image.naturalHeight, cell = Math.max(w, h);
     const atlas: SpriteAtlas = { url, cell, width: w, height: h, frames: [[0, 0, w, h, (cell - w) / 2, (cell - h) / 2]] };
     return { atlas, zoom: 1, frames: [new Texture({ source, frame: new Rectangle(0, 0, w, h) })], mask: mask.source };
   })().catch(() => null);
-  conceptSheets.set(kind, promise);
+  conceptSheets.set(cacheKey, promise);
   return promise;
 };
 
@@ -712,14 +817,25 @@ const lookGradient = (stops: string[]) => gradient(stops as Stops, 0, 1);
 
 const currentAnimation = () => ANIMATIONS.find(a => a.key === animKey.value) ?? ANIMATIONS[0];
 
+// Дворф 4-го ранга в «Окрасах стихии» и «Негативах» — концепт (tools/concept-anim.js) с его атласом и маской:
+// у огня, льда, тьмы и крови свои покой и шаг, у остальных и в ударах и победе — dark.
+// Листы концепта собраны в масштабе игровых (дворф того же роста, ноги на той же линии), поэтому рисуются как они
+const LVL4_CONCEPT = 4;
+const lvl4Concept = (color: SpriteColor, anim: (typeof ANIMATIONS)[number]): Promise<LoadedSheet | null> => {
+  const key = anim.animation === 'attack' ? `concept_attack_${anim.variant}` : `concept_${anim.animation}_1`;
+  return conceptAnimSheets[key] ? loadConcept('color', conceptSheetFor(key, conceptVariantOf(color))) : Promise.resolve(null);
+};
+
 const assignSheets = async () => {
   const token = ++sheetToken;
   const anim = currentAnimation();
   loading.value = true;
   await Promise.all(units.map(async unit => {
     const concept = unit.slot.concept;
-    const url = concept ? null : getSpriteUrl(anim.animation, unit.slot.color, unit.slot.level, anim.variant);
-    const sheet = concept ? await loadConcept(concept) : url ? await loadSheet(url) : null;
+    const lvl4 = !concept && unit.slot.level === LVL4_CONCEPT;
+    const url = concept || lvl4 ? null : getSpriteUrl(anim.animation, unit.slot.color, unit.slot.level, anim.variant);
+    const conceptKey = conceptAnim.value === 'still' ? 'still' : conceptSheetFor(conceptAnim.value, unit.slot.conceptVariant ?? '1');
+    const sheet = concept ? await loadConcept(concept, conceptKey) : lvl4 ? await lvl4Concept(unit.slot.color, anim) : url ? await loadSheet(url) : null;
     if (token === sheetToken) unit.sheet = sheet;
   }));
   if (token === sheetToken) {
@@ -748,6 +864,17 @@ const applyFilters = () => {
   }
 };
 
+// Рамка юнита: прямоугольник-маска в его координатах (root стоит в точке юнита)
+const setClip = (root: Container, slot: Slot) => {
+  const old = root.mask as Graphics | null;
+  root.mask = null;
+  old?.destroy();
+  if (!slot.clip) return;
+  const g = new Graphics().rect(slot.clip.x - slot.x, slot.clip.y - slot.y, slot.clip.w, slot.clip.h).fill(0xffffff);
+  root.addChild(g);
+  root.mask = g;
+};
+
 // Пересобрать юнитов и подложки под раскладку; листы общие (кеш), поэтому это дёшево
 const rebuild = () => {
   if (!app || !scene || !plates) return;
@@ -759,9 +886,10 @@ const rebuild = () => {
   const next: LabUnit[] = [];
   for (const slot of slots) {
     const reuse = old.get(slot.key);
-    if (reuse && reuse.slot.color === slot.color && reuse.slot.level === slot.level && reuse.slot.concept === slot.concept && !!reuse.recolor === (slot.pattern !== null)) {
+    if (reuse && reuse.slot.color === slot.color && reuse.slot.level === slot.level && reuse.slot.concept === slot.concept && reuse.slot.conceptVariant === slot.conceptVariant && !!reuse.recolor === (slot.pattern !== null)) {
       reuse.slot = slot;
       reuse.root.position.set(slot.x, slot.y);
+      setClip(reuse.root, slot);
       old.delete(slot.key);
       next.push(reuse);
       continue;
@@ -772,6 +900,7 @@ const rebuild = () => {
     root.addChild((recolor ?? sprite) as Container);
     root.position.set(slot.x, slot.y);
     scene.addChild(root);
+    setClip(root, slot);
     next.push({ slot, root, sprite, recolor, sheet: null });
   }
   old.forEach(u => u.root.destroy({ children: true }));
@@ -804,12 +933,21 @@ const drawFrame = (unit: LabUnit, frame: number) => {
   unit.sprite.height = f[3] * k;
 };
 
+const stepFrame = (delta: number) => {
+  paused.value = true;
+  frameClock = Math.max(0, frameClock + delta + FRAME_COUNT);
+};
+
 const tick = () => {
   const now = performance.now();
   if (now - lastFrameAt >= 1000 / FPS) {
     lastFrameAt = now;
-    frameClock++;
+    if (!paused.value) frameClock++;
   }
+  const head = units.find(u => u.slot.concept)?.sheet;
+  const count = Math.min(FRAME_COUNT, head?.frames.length ?? 0);
+  const shown = count ? frameClock % count : 0;
+  if (shownFrame.value !== shown) shownFrame.value = shown;
   for (const unit of units) drawFrame(unit, frameClock);
 };
 
@@ -844,7 +982,8 @@ onMounted(async () => {
 });
 
 // Раскладка поменялась — пересобрать; поменялись только окрасы — перекрасить
-const layoutShape = computed(() => layout.value.slots.map(s => `${s.key}:${s.color}:${s.level}:${s.pattern === null}:${s.concept ?? ''}`).join('|') + layout.value.height);
+// Позиция и рамка юнита ставятся при пересборке, поэтому они тоже в ключе (меняются с анимацией концепта)
+const layoutShape = computed(() => layout.value.slots.map(s => `${s.key}:${s.color}:${s.level}:${s.pattern === null}:${s.concept ?? ''}:${s.conceptVariant ?? ''}:${Math.round(s.x)}:${Math.round(s.y)}:${Math.round(s.size)}`).join('|') + layout.value.height);
 watch(layoutShape, rebuild);
 watch(layout, () => {
   const byKey = new Map(layout.value.slots.map(s => [s.key, s]));
@@ -855,6 +994,7 @@ watch(layout, () => {
   applyFilters();
 });
 watch(animKey, () => void assignSheets());
+watch(conceptAnim, () => void assignSheets());
 watch([palettes, selectedByKey, showMask, useMasks], applyFilters, { deep: true });
 
 onBeforeUnmount(() => {
