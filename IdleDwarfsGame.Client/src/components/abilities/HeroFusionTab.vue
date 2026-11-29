@@ -9,7 +9,8 @@ import { useI18n } from 'vue-i18n';
 import GemButton from '@/components/common/GemButton.vue';
 import HeroCard from '@/components/inventory/HeroCard.vue';
 import UnitPortrait from '@/components/interface/UnitPortrait.vue';
-import { ELEMENT_ICONS } from '@/components/inventory/lootStyles';
+import { ELEMENT_ICONS, RARITY_COLORS } from '@/components/inventory/lootStyles';
+import RevealGlow from './RevealGlow.vue';
 import AbilitiesApiService from '@/services/apiServices/AbilitiesApiService';
 import { AbilityActionResult, FUSION_REFUND, FUSION_SIZE, MAX_FUSION_RANK } from '@/models/types/Abilities';
 import { useResources } from '@/composables/UseResources';
@@ -37,6 +38,9 @@ const busy = ref(false);
 const message = ref<{ text: string; error: boolean } | null>(null);
 // Последний полученный дворф — показываем под сообщением, как выкованный предмет в кузнице
 const fused = ref<HeroInfo | null>(null);
+// Подсветка полученного дворфа по рангу, как редкость: 2 — синяя, 3 — фиолетовая, 4 и выше — легендарная
+const heroGlow = (hero: HeroInfo) =>
+    (hero.level >= 4 ? RARITY_COLORS.Legendary : hero.level === 3 ? RARITY_COLORS.Mythic : RARITY_COLORS.Rare);
 
 const picked = computed(() => pickedIds.value
     .map(id => props.heroes.find(h => h.id === id))
@@ -84,6 +88,8 @@ const toggle = (hero: HeroInfo) => {
         return;
     }
     if (unavailable(hero) || full.value) return;
+    // Начали собирать следующее слияние — прошлый результат с панели убираем
+    fused.value = null;
     pickedIds.value = [...pickedIds.value, hero.id];
 };
 
@@ -191,7 +197,7 @@ const buttonText = computed(() => {
             </div>
             <div class="forge-note forge-note-warn">{{ t('abilities.fusion.lost') }}</div>
 
-            <div class="fusion-actions">
+            <div class="forge-actions">
                 <button class="forge-filter" :disabled="!picked.length || busy" @click="pickedIds = []">{{ t('abilities.fusion.clear') }}</button>
                 <GemButton
                     v-tutorial="'fusion.fuse'"
@@ -205,9 +211,11 @@ const buttonText = computed(() => {
             <div v-if="message" class="forge-message" :class="{ 'forge-message-error': message.error }">{{ message.text }}</div>
 
             <!-- Последний полученный дворф -->
-            <div v-if="fused" v-tutorial="'fusion.result'" class="fusion-result">
+            <div v-if="fused" v-tutorial="'fusion.result'" class="forge-reveal">
                 <h4 class="forge-subtitle">{{ t('abilities.fusion.received') }}</h4>
-                <HeroCard :hero="fused" />
+                <RevealGlow :key="fused.id" :color="heroGlow(fused)">
+                    <HeroCard :hero="fused" />
+                </RevealGlow>
             </div>
         </aside>
 
@@ -296,23 +304,6 @@ const buttonText = computed(() => {
     font-variant-numeric: tabular-nums;
 }
 
-.fusion-actions {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    column-gap: 10px;
-}
-
-.fusion-actions .forge-action {
-    min-width: 160px;
-}
 
 /* Сверху место под звёзды ранга карточки */
-.fusion-result {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    row-gap: 6px;
-    padding-top: 6px;
-}
 </style>

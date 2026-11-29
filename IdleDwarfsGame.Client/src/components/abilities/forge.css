@@ -117,3 +117,25 @@
     color: #ffd166;
     border-color: #ffd166;
 }
+
+/* Полученное (дворф после слияния, извлечённая способность) в подсветке RevealGlow: отступы — чтобы свет и лучи
+   не обрезались краем панели */
+.forge-reveal {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    row-gap: 18px;
+    padding: 6px 0 44px;
+}
+
+/* Кнопки действия: слева «Очистить»/«Отмена», справа главное действие (второе нажатие — подтверждение) */
+.forge-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    column-gap: 10px;
+}
+
+.forge-actions .forge-action {
+    min-width: 160px;
+}
