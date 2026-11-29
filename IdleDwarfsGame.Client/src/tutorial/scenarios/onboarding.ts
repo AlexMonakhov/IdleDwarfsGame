@@ -63,7 +63,9 @@ export const onboarding: TutorialScenario = {
     click('mine', 'town.mine', { checkpoint: true }),
     click('minePlot', 'mine.plot.1'),
     click('mineBuild', 'mine.build.confirm', { skipWhen: 'mine.upgrade.Level' }),
-    click('mineUpgrade', 'mine.upgrade.Level', { skipWhen: 'mine.candidate.first' }),
+    click('mineUpgrade', 'mine.upgrade.Level', { skipWhen: ['mine.place.free', 'mine.candidate.first', 'mine.dwarf'] }),
+    // Свободное место открывает справа панель выбора дворфа
+    click('mineDwarfPlace', 'mine.place.free', { skipWhen: ['mine.candidate.first', 'mine.dwarf'] }),
     click('mineDwarf', 'mine.candidate.first', { skipWhen: 'mine.dwarf' }),
     // Дворф копает несколько секунд — облачко появляется, когда есть что собрать
     step('mineCollect', { target: 'mine.collect', advance: { event: 'mine:collected' }, delay: 5000 }),

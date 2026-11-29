@@ -28,6 +28,7 @@ import {
     storedNow,
 } from '@/models/types/Mining';
 import { vDragScroll } from '@/directives/dragScroll';
+import { vPauseOffscreen } from '@/directives/pauseOffscreen';
 import MineResourceIcon from './MineResourceIcon.vue';
 import { IconCrate, IconHourglass, IconLock, IconMinecart, IconPickaxe } from '@/components/icons/ui';
 
@@ -111,6 +112,12 @@ const places = computed<DwarfPlace[]>(() => Array.from({ length: props.mine.maxD
 }));
 
 const hasFreePlace = computed(() => props.mine.heroIds.length < props.mine.dwarfSlots);
+
+// Выбор дворфа: свободное место открывает справа (на месте улучшений) панель со списком — как список героев в алтаре.
+// Мест не осталось — панель закрывается сама
+const picking = ref(false);
+watch(hasFreePlace, free => { if (!free) picking.value = false; });
+const firstFreeKey = computed(() => places.value.find(place => !place.heroId && place.open)?.key ?? null);
 
 // В шахту идут свободные герои из инвентаря: не из отряда, не в экспедиции и не в другой шахте
 // Фильтры по стихии и рангу — поверх свободных героев
@@ -293,6 +300,7 @@ watch(open, isOpen => {
     }
     message.value = null;
     floats.value = [];
+    picking.value = false;
     loadHeroes();
     flushTimer = window.setInterval(flush, FLUSH_MS);
 }, { immediate: true });
@@ -376,35 +384,53 @@ onBeforeUnmount(() => {
                                         {{ t('mining.dwarf.remove') }}
                                     </GemButton>
                                 </template>
-                                <div v-else-if="place.open" class="mine-place-empty">{{ t('mining.dwarf.free') }}</div>
+                                <button
+                                    v-else-if="place.open"
+                                    v-tutorial="place.key === firstFreeKey ? 'mine.place.free' : null"
+                                    type="button"
+                                    class="mine-place-empty mine-place-free"
+                                    :class="{ 'mine-place-free-active': picking }"
+                                    @click="picking = !picking"
+                                >
+                                    <span class="mine-place-plus">+</span>
+                                    {{ t('mining.dwarf.place') }}
+                                </button>
                                 <div v-else class="mine-place-empty mine-place-locked" v-tooltip="t('mining.dwarf.placeLocked')">
                                     <IconLock size="22px" />
                                 </div>
                             </div>
                         </div>
 
-                        <template v-if="hasFreePlace">
-                            <div class="mine-hint">{{ t('mining.dwarf.choose') }}</div>
-                            <HeroFilters v-model:element="elementFilter" v-model:rank="rankFilter" :heroes="freeHeroes" />
-                            <div v-drag-scroll class="mine-candidates">
-                                <HeroCard
-                                    v-for="(hero, heroIndex) in candidates"
-                                    :key="hero.id"
-                                    v-tutorial="heroIndex === 0 ? 'mine.candidate.first' : null"
-                                    :hero="hero"
-                                    selectable
-                                    :disabled="!!busy"
-                                    @click="assign(hero)"
-                                />
-                                <div v-if="!candidates.length" class="mine-hint">{{ freeHeroes.length ? t('heroFilters.nothing') : t('mining.dwarf.noHeroes') }}</div>
-                            </div>
-                        </template>
                     </template>
                 </div>
             </section>
 
+            <!-- ===== Выбор дворфа: выезжает справа на место улучшений ===== -->
+            <Transition name="mine-picker" mode="out-in">
+            <section v-if="picking && hasFreePlace" key="picker" v-drag-scroll="{ fade: false }" class="mine-right mine-picker">
+                <div class="mine-picker-head">
+                    <h4 class="mine-subtitle">{{ t('mining.dwarf.pickTitle') }}</h4>
+                    <GemButton class="mine-picker-close" :color="'red'" :aria-label="t('common.close')" v-tooltip="t('common.close')" @click="picking = false">✕</GemButton>
+                </div>
+                <div class="mine-hint">{{ t('mining.dwarf.choose') }}</div>
+                <HeroFilters v-model:element="elementFilter" v-model:rank="rankFilter" :heroes="freeHeroes" />
+                <div class="mine-candidates">
+                    <HeroCard
+                        v-for="(hero, heroIndex) in candidates"
+                        :key="hero.id"
+                        v-pause-offscreen
+                        v-tutorial="heroIndex === 0 ? 'mine.candidate.first' : null"
+                        :hero="hero"
+                        selectable
+                        :disabled="!!busy"
+                        @click="assign(hero)"
+                    />
+                    <div v-if="!candidates.length" class="mine-hint">{{ freeHeroes.length ? t('heroFilters.nothing') : t('mining.dwarf.noHeroes') }}</div>
+                </div>
+            </section>
+
             <!-- ===== Улучшения ===== -->
-            <section v-drag-scroll="{ fade: false }" class="mine-right">
+            <section v-else key="upgrades" v-drag-scroll="{ fade: false }" class="mine-right">
                 <h4 class="mine-subtitle">{{ t('mining.upgrades.title') }}</h4>
                 <div v-for="info in mine.upgrades" :key="info.upgrade" class="mine-upgrade">
                     <span class="mine-upgrade-icon"><component :is="UPGRADE_ICONS[info.upgrade]" /></span>
@@ -428,6 +454,7 @@ onBeforeUnmount(() => {
                     </div>
                 </div>
             </section>
+            </Transition>
         </div>
 
         <template #modalFooter>
@@ -706,8 +733,69 @@ onBeforeUnmount(() => {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
+    align-content: flex-start;
     gap: 10px;
+    /* Сверху место под звёзды ранга и кайму карточки */
     padding: 10px 4px 4px;
+}
+
+/* Свободное место — кнопка: открывает справа панель выбора дворфа */
+.mine-place-free {
+    flex-direction: column;
+    row-gap: 6px;
+    font: inherit;
+    font-size: 13px;
+    color: rgba(203, 213, 225, 0.75);
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.mine-place-free:hover,
+.mine-place-free-active {
+    border-color: color-mix(in srgb, var(--mine-color) 80%, transparent);
+    background-color: color-mix(in srgb, var(--mine-color) 12%, rgba(0, 0, 0, 0.3));
+    color: #f8fafc;
+}
+
+.mine-place-free-active {
+    border-style: solid;
+    box-shadow: 0 0 14px color-mix(in srgb, var(--mine-color) 45%, transparent);
+}
+
+.mine-place-plus {
+    font-size: 40px;
+    font-weight: 300;
+    line-height: 1;
+}
+
+.mine-picker-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 10px;
+}
+
+.mine-picker-head .mine-subtitle {
+    margin: 0;
+}
+
+.mine-picker-close :deep(.gem-text) {
+    font-size: 14px;
+}
+
+/* Панель выбора выезжает справа, улучшения возвращаются без анимации (как панель героя в алтаре) */
+.mine-picker-enter-active {
+    transition: transform 0.3s cubic-bezier(0.34, 1.3, 0.64, 1), opacity 0.25s ease;
+}
+
+.mine-picker-leave-active {
+    display: none;
+}
+
+.mine-picker-enter-from {
+    opacity: 0;
+    transform: translateX(40px);
 }
 
 /* ===== Улучшения ===== */

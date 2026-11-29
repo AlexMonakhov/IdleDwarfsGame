@@ -1,0 +1,289 @@
+/* Строка-карточка заданий и достижений в стиле карточки предмета (lootTile.css): металлическая оправа кольцом,
+   внутри — стекло цвета строки (GlassButton с классом reward-row-glass). Слева медальон-углубление со значком,
+   по центру — название и полоска, справа — награда мини-карточками (RewardTiles) и кнопка.
+   Подключается: <style scoped src="@/components/rewards/rewardRow.css">. На корне — reward-row и --row-color;
+   готовая к получению — reward-row-ready, забранная — reward-row-done (пустое вдавленное место без оправы и стекла) */
+.reward-row {
+    --row-color: #94a3b8;
+    --glass-alpha: 16%;
+    --glass-top: color-mix(in srgb, var(--row-color) var(--glass-alpha), transparent);
+    --glass-mid: color-mix(in srgb, var(--row-color) calc(var(--glass-alpha) * 0.7), transparent);
+    --glass-bottom: color-mix(in srgb, var(--row-color) calc(var(--glass-alpha) * 0.4), rgba(10, 14, 24, 0.5));
+    position: relative;
+    display: flex;
+    min-height: 96px;
+    box-sizing: border-box;
+    padding: 6px;
+    border-radius: 15px;
+    box-shadow:
+        0 4px 3px 2px #181717,
+        0 3px 12px 2px rgba(0, 0, 0, 0.6);
+    font-family: 'Arial', sans-serif;
+    color: #f8fafc;
+    list-style: none;
+}
+
+/* Металл только кольцом по краю: под стеклом его быть не должно */
+.reward-row::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 6px;
+    border-radius: inherit;
+    background: var(--metalic-background);
+    box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.8);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+}
+
+/* Два класса — чтобы перебить раскладку, скругление и оправу самого GlassButton */
+.reward-row .reward-row-glass {
+    --glass-glow: color-mix(in srgb, var(--row-color) 30%, transparent);
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    justify-content: stretch;
+    column-gap: 16px;
+    row-gap: 6px;
+    padding: 8px 14px 8px 10px;
+    border-radius: 10px;
+    color: #f8fafc;
+    text-align: left;
+    box-shadow:
+        0 0 0 2px color-mix(in srgb, var(--row-color) 70%, #333),
+        0 0 0 3px #333,
+        inset 0 2px 1px rgba(255, 255, 255, 0.35),
+        inset 0 -4px 8px rgba(0, 0, 0, 0.25),
+        inset 0 0 18px var(--glass-glow);
+}
+
+/* Блик слабее и по форме строки: на широком стекле полный засветил бы текст */
+.reward-row .reward-row-glass::before {
+    height: 40%;
+    border-radius: 8px 8px 50% 50% / 8px 8px 24% 24%;
+    opacity: 0.22;
+}
+
+.reward-row-glass > * {
+    position: relative;
+    z-index: 1;
+}
+
+/* Пробегающего отблеска GlassButton нет: при наведении стекло строки только разгорается изнутри
+   (без увеличения — масштаб широкой строки с размытыми тенями перерисовывал её каждый кадр) */
+.reward-row .reward-row-glass::after {
+    display: none;
+}
+
+li.reward-row:not(.reward-row-done):hover .reward-row-glass {
+    --glass-glow: color-mix(in srgb, var(--row-color) 60%, transparent);
+}
+
+li.reward-row-ready:hover {
+    animation-play-state: paused;
+}
+
+/* Готово к получению: золотая кайма и дышащее золотое свечение */
+.reward-row-ready {
+    --glass-alpha: 26%;
+    animation: reward-row-ready 1.8s ease-in-out infinite;
+}
+
+.reward-row-ready .reward-row-glass {
+    --glass-glow: rgba(253, 224, 71, 0.45);
+    box-shadow:
+        0 0 0 2px #fde68a,
+        0 0 0 3px #333,
+        inset 0 2px 1px rgba(255, 255, 255, 0.35),
+        inset 0 -4px 8px rgba(0, 0, 0, 0.25),
+        inset 0 0 22px var(--glass-glow);
+}
+
+@keyframes reward-row-ready {
+    0%, 100% {
+        box-shadow:
+            0 4px 3px 2px #181717,
+            0 0 10px 2px rgba(253, 224, 71, 0.35);
+    }
+    50% {
+        box-shadow:
+            0 4px 3px 2px #181717,
+            0 0 22px 6px rgba(253, 224, 71, 0.6);
+    }
+}
+
+/* Забрано: оправы и стекла нет — пустое вдавленное место, текст приглушён, в медальоне галочка */
+.reward-row-done {
+    min-height: 76px;
+    background: radial-gradient(ellipse at 12% 50%, rgba(22, 101, 52, 0.2) 0%, rgba(0, 0, 0, 0.4) 55%);
+    box-shadow:
+        inset 0 6px 10px rgba(0, 0, 0, 0.85),
+        inset 0 -2px 3px rgba(255, 255, 255, 0.07),
+        inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+        0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.reward-row-done::before {
+    display: none;
+}
+
+.reward-row-done .reward-row-glass {
+    background: none;
+    box-shadow: none;
+}
+
+.reward-row-done .reward-row-glass::before,
+.reward-row-done .reward-row-glass::after {
+    display: none;
+}
+
+.reward-row-done .reward-row-body {
+    opacity: 0.55;
+}
+
+/* Медальон: вогнутая чаша (как у карточки награды сундука), свет сверху — верхняя стенка в тени */
+.reward-row-medal {
+    width: 64px;
+    height: 64px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle at 50% 72%,
+        color-mix(in srgb, var(--row-color) 55%, #3a3446) 0%,
+        color-mix(in srgb, var(--row-color) 22%, #17131e) 45%,
+        #060509 80%
+    );
+    box-shadow:
+        inset 0 10px 12px rgba(0, 0, 0, 0.85),
+        inset 0 -3px 6px color-mix(in srgb, var(--row-color) 35%, rgba(255, 255, 255, 0.25)),
+        0 -1px 2px rgba(0, 0, 0, 0.55),
+        0 2px 1px rgba(255, 255, 255, 0.25);
+    --split-icon-primary: var(--row-color);
+    --split-icon-secondary: color-mix(in srgb, var(--row-color) 25%, #fffaf0);
+}
+
+.reward-row-medal-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    filter:
+        drop-shadow(0 1px 0 rgba(0, 0, 0, 0.9))
+        drop-shadow(0 4px 3px rgba(0, 0, 0, 0.7))
+        drop-shadow(0 0 6px color-mix(in srgb, var(--row-color) 60%, transparent));
+}
+
+.reward-row-medal-icon :deep(svg) {
+    display: block;
+}
+
+/* Забранная: в медальоне — объёмная зелёная галочка */
+.reward-row-done .reward-row-medal {
+    --split-icon-primary: #4ade80;
+    --split-icon-secondary: #16a34a;
+    width: 54px;
+    height: 54px;
+    background: radial-gradient(circle at 50% 70%, rgba(22, 101, 52, 0.55) 0%, rgba(5, 46, 22, 0.6) 50%, #050a07 85%);
+}
+
+.reward-row-done .reward-row-medal-icon {
+    filter:
+        drop-shadow(0 1px 0 #052e16)
+        drop-shadow(0 -1px 0 rgba(187, 247, 208, 0.7))
+        drop-shadow(0 4px 3px rgba(0, 0, 0, 0.75))
+        drop-shadow(0 0 8px rgba(74, 222, 128, 0.6));
+}
+
+.reward-row-body {
+    display: flex;
+    flex-direction: column;
+    row-gap: 6px;
+    min-width: 0;
+}
+
+.reward-row-title {
+    font-size: 15px;
+    font-weight: bold;
+    text-shadow: var(--text-outline, 1px 1px 0 rgba(0, 0, 0, 0.8));
+}
+
+.reward-row-text {
+    color: #cbd5e1;
+    font-size: 12px;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.8);
+}
+
+/* Полоска: утопленный жёлоб, заливка с глянцем сверху и свечением цвета полосы */
+.reward-row-progress {
+    --bar-color: var(--row-color);
+    position: relative;
+    height: 16px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.5);
+    box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.85),
+        0 1px 0 rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+}
+
+.reward-row-ready .reward-row-progress {
+    --bar-color: #fbbf24;
+}
+
+.reward-row-progress-fill {
+    height: 100%;
+    border-radius: 8px;
+    background:
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.05) 50%, rgba(0, 0, 0, 0.18) 100%),
+        linear-gradient(to right, color-mix(in srgb, var(--bar-color) 60%, #000), var(--bar-color));
+    box-shadow: 0 0 8px color-mix(in srgb, var(--bar-color) 60%, transparent);
+    transition: width 0.4s ease;
+}
+
+.reward-row-progress-text {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: bold;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9), 0 0 3px rgba(0, 0, 0, 0.9);
+    font-variant-numeric: tabular-nums;
+}
+
+.reward-row-actions {
+    display: flex;
+    align-items: center;
+    column-gap: 8px;
+}
+
+.reward-row-done-label {
+    color: #4ade80;
+    font-size: 14px;
+    font-weight: bold;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.8);
+}
+
+@media (max-width: 760px) {
+    .reward-row .reward-row-glass {
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 12px;
+    }
+
+    .reward-row-medal {
+        width: 56px;
+        height: 56px;
+    }
+
+    .reward-row-tiles,
+    .reward-row-actions {
+        grid-column: 2;
+        justify-content: flex-start;
+    }
+}

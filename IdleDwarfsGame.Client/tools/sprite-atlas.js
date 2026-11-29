@@ -43,6 +43,12 @@ const encodeArgs = (w, h, target) => [
   '-compression_level', '6', '-frames:v', '1', target,
 ];
 
+// То же уменьшение для маски: усреднением (доли зон на границах, без звона lanczos) и WebP без потерь
+const losslessArgs = (w, h, target) => [
+  '-vf', `scale=${Math.max(1, Math.round(w * SCALE))}:${Math.max(1, Math.round(h * SCALE))}:flags=area`,
+  '-c:v', 'libwebp', '-lossless', '1', '-compression_level', '6', '-frames:v', '1', target,
+];
+
 // Ширина картинки WebP из заголовка (VP8X, VP8L или VP8)
 function webpWidth(file) {
   const b = fs.readFileSync(file).subarray(0, 30);
@@ -110,6 +116,19 @@ const round2 = v => Math.round(v * 100) / 100;
 
 function build(file) {
   const sheet = PNG.sync.read(fs.readFileSync(file));
+  const target = path.join(ATLAS, path.basename(file, '.png') + '.webp');
+  const { meta, width, height, count } = packSheet(sheet, target);
+  return {
+    meta,
+    info: `${sheet.width}px ${fs.statSync(file).size >> 10} КБ -> ${width}x${height} ${fs.statSync(target).size >> 10} КБ, `
+      + `пикселей ${Math.round((100 * width * height) / (sheet.width * sheet.height))}%, кадров ${count}/${meta.frames.filter(Boolean).length}`,
+  };
+}
+
+// Лист (PNG в памяти) -> картинка атласа в target и его meta.
+// layers — картинки того же размера, что лист (маска зон, серая основа: [{ png, target, lossless }]), укладываются
+// в атлас так же, как кадры листа; с запасом в полпромежутка вокруг кадра (маска продлена за край силуэта)
+function packSheet(sheet, target, layers = []) {
   const cell = sheet.width / COLS;
   const rows = Math.round(sheet.height / cell);
 
@@ -133,12 +152,25 @@ function build(file) {
   const atlas = new PNG({ width, height });
   rects.forEach(r => copyRect(sheet, r.x, r.y, r.w, r.h, atlas, r.ax, r.ay));
 
-  const target = path.join(ATLAS, path.basename(file, '.png') + '.webp');
   execFileSync(ffmpeg, [
     '-v', 'error', '-y',
     '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-i', '-',
     ...encodeArgs(width, height, target),
   ], { input: atlas.data, maxBuffer: 2 ** 30 });
+  const margin = PAD / 2;
+  for (const layer of layers) {
+    const image = new PNG({ width, height });
+    rects.forEach(r => {
+      const x0 = Math.max(0, r.x - margin), y0 = Math.max(0, r.y - margin);
+      const x1 = Math.min(sheet.width, r.x + r.w + margin), y1 = Math.min(sheet.height, r.y + r.h + margin);
+      copyRect(layer.png, x0, y0, x1 - x0, y1 - y0, image, r.ax - (r.x - x0), r.ay - (r.y - y0));
+    });
+    execFileSync(ffmpeg, [
+      '-v', 'error', '-y',
+      '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-i', '-',
+      ...(layer.lossless ? losslessArgs(width, height, layer.target) : encodeArgs(width, height, layer.target)),
+    ], { input: image.data, maxBuffer: 2 ** 30 });
+  }
 
   return {
     meta: {
@@ -148,8 +180,9 @@ function build(file) {
       // [x, y, ширина, высота в атласе, смещение x, y в клетке] или null — пустой кадр
       frames: frames.map(f => (f ? [f.rect.ax, f.rect.ay, f.rect.w, f.rect.h, f.dx, f.dy] : null)),
     },
-    info: `${sheet.width}px ${fs.statSync(file).size >> 10} КБ -> ${width}x${height} ${fs.statSync(target).size >> 10} КБ, `
-      + `пикселей ${Math.round((100 * width * height) / (sheet.width * sheet.height))}%, кадров ${rects.length}/${frames.filter(Boolean).length}`,
+    width,
+    height,
+    count: rects.length,
   };
 }
 
@@ -166,28 +199,34 @@ function shrink(name, entry) {
   console.log(`${name}: ${width}px ${before >> 10} КБ -> ${fs.statSync(file).size >> 10} КБ`);
 }
 
-const args = process.argv.slice(2);
-const filter = args.find(a => !a.startsWith('--')) ?? '';
-fs.mkdirSync(ATLAS, { recursive: true });
-const meta = fs.existsSync(META) ? JSON.parse(fs.readFileSync(META, 'utf8')) : {};
+// Подключается и как модуль (tools/concept-anim.js)
+module.exports = { packSheet };
+if (require.main === module) main();
 
-if (args.includes('--shrink')) {
-  Object.entries(meta).filter(([name]) => name.includes(filter)).forEach(([name, entry]) => shrink(name, entry));
-  process.exit(0);
-}
+function main() {
+  const args = process.argv.slice(2);
+  const filter = args.find(a => !a.startsWith('--')) ?? '';
+  fs.mkdirSync(ATLAS, { recursive: true });
+  const meta = fs.existsSync(META) ? JSON.parse(fs.readFileSync(META, 'utf8')) : {};
 
-const sheets = listSheets(SPRITES);
+  if (args.includes('--shrink')) {
+    Object.entries(meta).filter(([name]) => name.includes(filter)).forEach(([name, entry]) => shrink(name, entry));
+    return;
+  }
 
-for (const file of sheets) {
-  const name = path.basename(file);
-  if (!name.includes(filter)) continue;
-  const target = path.join(ATLAS, path.basename(name, '.png') + '.webp');
-  if (meta[name] && fs.existsSync(target) && fs.statSync(target).mtimeMs >= fs.statSync(file).mtimeMs) continue;
+  const sheets = listSheets(SPRITES);
 
-  const { meta: entry, info } = build(file);
-  meta[name] = entry;
-  console.log(`${name}: ${info}`);
-  // Пишем после каждого листа: прерванная сборка не теряет готовое
-  const sorted = Object.fromEntries(Object.keys(meta).sort().map(key => [key, meta[key]]));
-  fs.writeFileSync(META, JSON.stringify(sorted) + '\n');
+  for (const file of sheets) {
+    const name = path.basename(file);
+    if (!name.includes(filter)) continue;
+    const target = path.join(ATLAS, path.basename(name, '.png') + '.webp');
+    if (meta[name] && fs.existsSync(target) && fs.statSync(target).mtimeMs >= fs.statSync(file).mtimeMs) continue;
+
+    const { meta: entry, info } = build(file);
+    meta[name] = entry;
+    console.log(`${name}: ${info}`);
+    // Пишем после каждого листа: прерванная сборка не теряет готовое
+    const sorted = Object.fromEntries(Object.keys(meta).sort().map(key => [key, meta[key]]));
+    fs.writeFileSync(META, JSON.stringify(sorted) + '\n');
+  }
 }

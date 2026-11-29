@@ -239,6 +239,116 @@ function bodyAnchor(img) {
   return { area: covered.reduce((a, b) => a + b, 0) * step * step, feetX: (sumX / count) * step, feet: sole };
 }
 
+// Для концепта (листы вне игры): в арте дворфа нет серого и белого, кроме тёмного контура и мелких бликов (глаза,
+// грани кристаллов). Поэтому всё серое светлее контура — фон или дымка: карманы между мечом и головой, белые просветы
+// в пламени (видео на белом фоне), серый дым у меча. Блик — маленькое серое пятно внутри арта, не касающееся
+// прозрачного; пятно крупнее GREY_KEY.spot или у края силуэта — фон. Прозрачность снимается плавно по насыщенности.
+// Затем кайма свечения (ореол у кристаллов, дымка у края) обрезается: прозрачность alpha.lo..hi растягивается на 0..1
+// Свечение, смешанное с серым фоном, — розоватые пятна: ореол у кристаллов снаружи контура (заливка от прозрачного по
+// бледным пикселям, насыщенность HSV ниже halo, не дальше haloDepth пикселей видео) и карманы между мечом и кристаллом
+// (фон с примесью одного цвета: два младших канала почти равны, tintPair, и близки к фону, tintLevel; у кожи и граней
+// каналы расходятся). Крупные такие пятна (больше tintBig пикселей видео) — фон, вырезаются; мелкие (бледные блики на
+// кромке лезвия, грани кристаллов) — арт, остаются, кроме совсем бледных (насыщенность в среднем ниже tintPale) у края
+// силуэта — это обрывки кармана
+const GREY_KEY = { chroma: [16, 34], darkLum: 70, spot: 60, alpha: [0.45, 0.8], halo: [0.38, 0.55], haloDepth: 14, tintPair: 14, tintLevel: 18, tintBig: 400, tintPale: 0.3, white: 205 };
+function greyKey(cell, frame, paper) {
+  const { W, H, px } = cell, d = frame.data, n = W * H;
+  const ramp = (v, [lo, hi]) => Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+  const sides = q => { const x = q % W; return [x > 0 ? q - 1 : -1, x < W - 1 ? q + 1 : -1, q - W, q >= n - W ? -1 : q + W]; };
+  const keep = new Float32Array(n).fill(1);
+  const grey = new Uint8Array(n);
+  const tinted = new Uint8Array(n);
+  const greyPaper = paper && !paper.some(v => v > 230);
+  const paperLevel = paper ? (paper[0] + paper[1] + paper[2]) / 3 : 0;
+  const pale = new Float32Array(n);
+  for (let p = 0; p < n; p++) {
+    const i = p * 4;
+    if (!px[i + 3]) continue;
+    const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+    const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    // На сером фоне почти белое — блик арта (грани ледяного меча), не фон; на белом фоне белое — фон
+    keep[p] = Math.max(ramp(mx - mn, GREY_KEY.chroma), lum < GREY_KEY.darkLum || (greyPaper && lum > GREY_KEY.white) ? 1 : 0);
+    if (keep[p] < 1) grey[p] = 1;
+    else if (greyPaper) {
+      const [lo1, lo2] = [d[i], d[i + 1], d[i + 2]].sort((u, v) => u - v);
+      if (lo2 - lo1 <= GREY_KEY.tintPair && Math.abs((lo1 + lo2) / 2 - paperLevel) <= GREY_KEY.tintLevel) tinted[p] = 1;
+    }
+    pale[p] = lum < GREY_KEY.darkLum ? 0 : 1 - ramp(mx ? (mx - mn) / mx : 0, GREY_KEY.halo);
+  }
+  // Связные серые пятна: маленькие внутри арта — блики, остаются
+  const seen = new Uint8Array(n);
+  for (let p = 0; p < n; p++) {
+    if (!grey[p] || seen[p]) continue;
+    const part = [p];
+    seen[p] = 1;
+    let edge = false;
+    for (let j = 0; j < part.length; j++) {
+      for (const r of sides(part[j])) {
+        if (r < 0 || r >= n) { edge = true; continue; }
+        if (px[r * 4 + 3] < 0.5 * 255) edge = true;
+        if (grey[r] && !seen[r]) { seen[r] = 1; part.push(r); }
+      }
+    }
+    if (!edge && part.length <= GREY_KEY.spot) for (const q of part) keep[q] = 1;
+  }
+  // Ореол: заливка от прозрачного по бледным светлым пикселям
+  const depth = new Int32Array(n).fill(-1);
+  let front = [];
+  for (let p = 0; p < n; p++) if (px[p * 4 + 3] < 0.5 * 255) { depth[p] = 0; front.push(p); }
+  for (let step = 1; step <= GREY_KEY.haloDepth && front.length; step++) {
+    const next = [];
+    for (const q of front) for (const r of sides(q)) {
+      if (r < 0 || r >= n || depth[r] >= 0 || (pale[r] <= 0.5 && !tinted[r])) continue;
+      depth[r] = step;
+      tinted[r] = 1;
+      next.push(r);
+    }
+    front = next;
+  }
+  // Розоватые пятна: крупные вырезаются, мелкие (блики на лезвии, грани) остаются
+  seen.fill(0);
+  for (let p = 0; p < n; p++) {
+    if (!tinted[p] || seen[p]) continue;
+    const part = [p];
+    seen[p] = 1;
+    let edge = false, sat = 0;
+    for (let j = 0; j < part.length; j++) {
+      const q = part[j], i = q * 4;
+      const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+      sat += mx ? (mx - Math.min(d[i], d[i + 1], d[i + 2])) / mx : 0;
+      for (const r of sides(q)) {
+        if (r < 0) continue;
+        if (px[r * 4 + 3] < 0.5 * 255) edge = true;
+        if (tinted[r] && !seen[r]) { seen[r] = 1; part.push(r); }
+      }
+    }
+    // Обрывки кармана у края силуэта бледнее бликов на лезвии
+    if (part.length > GREY_KEY.tintBig || (edge && sat / part.length < GREY_KEY.tintPale)) for (const q of part) keep[q] = 0;
+  }
+  for (let p = 0; p < n; p++) {
+    const i = p * 4;
+    if (!px[i + 3]) continue;
+    const a = px[i + 3] / 255;
+    const k = ramp(a * keep[p], GREY_KEY.alpha) / a;
+    for (let c = 0; c < 4; c++) px[i + c] *= k;
+  }
+  return cell;
+}
+
+// Плавно погасить всё у краёв кадра видео: band — доля ширины. Цвет премультиплицирован, поэтому множится и он
+function fadeEdges(cell, band) {
+  const { W, H, px } = cell;
+  const width = Math.max(1, band * W);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const d = Math.min(x, y, W - 1 - x, H - 1 - y);
+    if (d >= width) continue;
+    const t = d / width, k = t * t * (3 - 2 * t);
+    const i = (y * W + x) * 4;
+    for (let c = 0; c < 4; c++) px[i + c] *= k;
+  }
+  return cell;
+}
+
 /* ===== Сборка листа ===== */
 // k — масштаб (пиксели видео -> пиксели кадра), (ox, oy) — точка видео в левом верхнем углу кадра
 function render(cells, { k, ox, oy }, size) {
@@ -358,7 +468,10 @@ function dominantBackground(frames) {
 }
 
 /* ===== Main ===== */
-function build(video, anim, rest) {
+// opts (для листов не игры, см. concept-anim.js): sheetPx — сторона листа вместо обычной, eraseShadow — стирать тень
+// на полу и в атаках (у игровых атак не стирается: эффекты бывают серыми, а у концепта таких нет), fadeEdges — доля
+// ширины видео у края, где эффекты плавно гаснут (пыль и шлейфы, обрезанные краем видео, иначе кончаются ровной линией)
+function build(video, anim, rest, opts = {}) {
   let frames = readFrames(video.path);
   const byBody = video.unit !== 'dwarf' || (Number(video.lvl) !== LEGACY_LVL && video.color !== 'rainbow');
   const firstPaper = paperColor(frames[0]);
@@ -393,11 +506,13 @@ function build(video, anim, rest) {
   }
   const dropped = pool ? frames.length - pool.length : 0;
   const picks = pickFrames(frames, LOOPED.has(anim), pool);
-  const erases = byBody && NO_EFFECTS.has(anim) && !lightArmor;
+  const erases = (byBody && NO_EFFECTS.has(anim) && !lightArmor) || !!opts.eraseShadow;
   const cells = picks.map(i => {
     const cell = cut(frames[i]);
-    return erases && !KEEP_FLOOR.has(name) ? eraseShadow(cell, frames[i]) : cell;
+    const clean = erases && !KEEP_FLOOR.has(name) ? eraseShadow(cell, frames[i]) : cell;
+    return opts.greyKey ? greyKey(clean, frames[i], paperOf(frames[i])) : clean;
   });
+  if (opts.fadeEdges) cells.forEach(cell => fadeEdges(cell, opts.fadeEdges));
   // По этому кадру считаются масштаб и положение. Без стёртой тени остатки тени сдвинули бы центр стоп
   const scaleCell = KEEP_FLOOR.has(name) ? eraseShadow(cut(frames[picks[0]]), frames[picks[0]])
     : attackFix?.keepScale ? plainCut(frames[picks[0]]) : cells[0];
@@ -443,7 +558,7 @@ function build(video, anim, rest) {
   const tolerance = NO_EFFECTS.has(anim) ? 1 : CELL * CLIP_TOLERANCE; // без эффектов за край мог бы уйти только меч
   while (anim !== 'idle' && field < MAX_FIELD && overflow(field) > tolerance) field += 0.25;
   // Расширенный кадр — на листе покрупнее, чтобы персонаж не терял в резкости
-  const size = SHEET_PX[anim] ?? (field > 1 ? 3072 : SHEET);
+  const size = opts.sheetPx ?? SHEET_PX[anim] ?? (field > 1 ? 3072 : SHEET);
   const cell = size / COLS;
   const transform = place(field, cell);
   return {
@@ -464,64 +579,70 @@ const pngWidth = file => {
   return header.readUInt32BE(16);
 };
 
-const args = process.argv.slice(2);
-const noAtlas = args.includes('--no-atlas');
-const filter = args.find(arg => !arg.startsWith('--')) ?? '';
-const meta = fs.existsSync(META) ? JSON.parse(fs.readFileSync(META, 'utf8')) : {};
-const atlasMeta = fs.existsSync(ATLAS_META) ? JSON.parse(fs.readFileSync(ATLAS_META, 'utf8')) : {};
-const groups = new Map();
-const listVideos = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => (
-  entry.isDirectory() ? listVideos(path.join(dir, entry.name)) : [{ file: entry.name, path: path.join(dir, entry.name) }]
-));
-listVideos(VIDEOS).forEach(({ file, path: videoPath }) => {
-  const m = VIDEO_FILE.exec(file);
-  if (!m) return;
-  const [, unit, anim, lvl, color, variant = '1'] = m;
-  const key = `${unit}_lvl${lvl}_${color}`;
-  if (!groups.has(key)) groups.set(key, []);
-  groups.get(key).push({ file, path: videoPath, unit, anim, lvl, color, variant });
-});
+// Подключается и как модуль (tools/concept-anim.js собирает листы концепта той же функцией)
+module.exports = { readFrames, build };
+if (require.main === module) main();
 
-for (const [key, videos] of groups) {
-  if (!videos.some(v => v.file.includes(filter))) continue;
-  // idle первым: он задаёт позу покоя для остальных анимаций
-  videos.sort((a, b) => (b.anim === 'idle') - (a.anim === 'idle') || a.anim.localeCompare(b.anim) || a.variant - b.variant);
-  if (videos[0].anim !== 'idle') console.warn(`${key}: нет idle-видео, размер подгоняется по каждой анимации отдельно`);
+function main() {
+  const args = process.argv.slice(2);
+  const noAtlas = args.includes('--no-atlas');
+  const filter = args.find(arg => !arg.startsWith('--')) ?? '';
+  const meta = fs.existsSync(META) ? JSON.parse(fs.readFileSync(META, 'utf8')) : {};
+  const atlasMeta = fs.existsSync(ATLAS_META) ? JSON.parse(fs.readFileSync(ATLAS_META, 'utf8')) : {};
+  const groups = new Map();
+  const listVideos = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => (
+    entry.isDirectory() ? listVideos(path.join(dir, entry.name)) : [{ file: entry.name, path: path.join(dir, entry.name) }]
+  ));
+  listVideos(VIDEOS).forEach(({ file, path: videoPath }) => {
+    const m = VIDEO_FILE.exec(file);
+    if (!m) return;
+    const [, unit, anim, lvl, color, variant = '1'] = m;
+    const key = `${unit}_lvl${lvl}_${color}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ file, path: videoPath, unit, anim, lvl, color, variant });
+  });
 
-  let rest = null;
-  for (const v of videos) {
-    // Пересобираются только подходящие под фильтр; idle всё равно считается — он задаёт позу покоя
-    const selected = v.file.includes(filter);
-    if (!selected && v.anim !== 'idle') continue;
-    const res = build(v, v.anim, rest);
-    if (v.anim === 'idle' && !rest) rest = res.restPose;
-    if (!selected) continue;
-    const dir = path.join(SPRITES, `${v.unit}-${v.anim}`);
-    fs.mkdirSync(dir, { recursive: true });
-    const name = `${v.unit}_${v.anim}_lvl${v.lvl}_${v.color}_${v.variant}.png`;
-    const target = path.join(dir, name);
-    // Листа нет, а атлас есть: листы лежат вне проекта. Новый лист из видео заменил бы атлас, собранный из апскейла.
-    // Чтобы пересобрать, верните лист в sprite-lists или удалите его атлас из atlas-meta.json
-    if (!fs.existsSync(target) && atlasMeta[name]) {
-      console.log(`${v.file} -> ${name}  пропущен: есть атлас, а листа нет`);
-      continue;
+  for (const [key, videos] of groups) {
+    if (!videos.some(v => v.file.includes(filter))) continue;
+    // idle первым: он задаёт позу покоя для остальных анимаций
+    videos.sort((a, b) => (b.anim === 'idle') - (a.anim === 'idle') || a.anim.localeCompare(b.anim) || a.variant - b.variant);
+    if (videos[0].anim !== 'idle') console.warn(`${key}: нет idle-видео, размер подгоняется по каждой анимации отдельно`);
+
+    let rest = null;
+    for (const v of videos) {
+      // Пересобираются только подходящие под фильтр; idle всё равно считается — он задаёт позу покоя
+      const selected = v.file.includes(filter);
+      if (!selected && v.anim !== 'idle') continue;
+      const res = build(v, v.anim, rest);
+      if (v.anim === 'idle' && !rest) rest = res.restPose;
+      if (!selected) continue;
+      const dir = path.join(SPRITES, `${v.unit}-${v.anim}`);
+      fs.mkdirSync(dir, { recursive: true });
+      const name = `${v.unit}_${v.anim}_lvl${v.lvl}_${v.color}_${v.variant}.png`;
+      const target = path.join(dir, name);
+      // Листа нет, а атлас есть: листы лежат вне проекта. Новый лист из видео заменил бы атлас, собранный из апскейла.
+      // Чтобы пересобрать, верните лист в sprite-lists или удалите его атлас из atlas-meta.json
+      if (!fs.existsSync(target) && atlasMeta[name]) {
+        console.log(`${v.file} -> ${name}  пропущен: есть атлас, а листа нет`);
+        continue;
+      }
+      // Лист крупнее собранного — апскейл, сделанный вручную: не затираем его (поза покоя всё равно берётся из видео).
+      // Апскейл должен быть ровно в N раз больше листа скрипта, иначе персонаж сдвинется относительно других анимаций
+      // Не кратный (3072 при 2048) — прошлая сборка этого же листа с расширенным полем, а не апскейл
+      if (fs.existsSync(target) && pngWidth(target) > res.size && pngWidth(target) % res.size === 0) {
+        console.log(`${v.file} -> ${v.unit}-${v.anim}/${name}  оставлен апскейл ${pngWidth(target)}px`);
+        continue;
+      }
+      fs.writeFileSync(target, res.png);
+      if (res.field !== 1) meta[name] = { zoom: res.field };
+      else delete meta[name];
+      console.log(`${v.file} -> ${v.unit}-${v.anim}/${name}  (${res.info})${res.clip ? `  обрезано: ${res.clip}` : ''}`);
     }
-    // Лист крупнее собранного — апскейл, сделанный вручную: не затираем его (поза покоя всё равно берётся из видео).
-    // Апскейл должен быть ровно в N раз больше листа скрипта, иначе персонаж сдвинется относительно других анимаций
-    // Не кратный (3072 при 2048) — прошлая сборка этого же листа с расширенным полем, а не апскейл
-    if (fs.existsSync(target) && pngWidth(target) > res.size && pngWidth(target) % res.size === 0) {
-      console.log(`${v.file} -> ${v.unit}-${v.anim}/${name}  оставлен апскейл ${pngWidth(target)}px`);
-      continue;
-    }
-    fs.writeFileSync(target, res.png);
-    if (res.field !== 1) meta[name] = { zoom: res.field };
-    else delete meta[name];
-    console.log(`${v.file} -> ${v.unit}-${v.anim}/${name}  (${res.info})${res.clip ? `  обрезано: ${res.clip}` : ''}`);
   }
+
+  const sorted = Object.fromEntries(Object.keys(meta).sort().map(key => [key, meta[key]]));
+  fs.writeFileSync(META, JSON.stringify(sorted, null, 2) + '\n');
+
+  // Игра рисует атласы, а не сами листы: пересобираем атласы изменившихся листов (см. sprite-atlas.js)
+  if (!noAtlas) execFileSync(process.execPath, [path.join(__dirname, 'sprite-atlas.js'), filter], { stdio: 'inherit' });
 }
-
-const sorted = Object.fromEntries(Object.keys(meta).sort().map(key => [key, meta[key]]));
-fs.writeFileSync(META, JSON.stringify(sorted, null, 2) + '\n');
-
-// Игра рисует атласы, а не сами листы: пересобираем атласы изменившихся листов (см. sprite-atlas.js)
-if (!noAtlas) execFileSync(process.execPath, [path.join(__dirname, 'sprite-atlas.js'), filter], { stdio: 'inherit' });

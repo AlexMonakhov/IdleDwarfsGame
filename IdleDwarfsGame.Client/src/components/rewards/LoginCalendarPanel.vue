@@ -6,7 +6,8 @@ import { useI18n } from 'vue-i18n';
 import GemButton from '@/components/common/GemButton.vue';
 import TimerBadge from '@/components/common/TimerBadge.vue';
 import LoadingCrystal from '@/components/loading/LoadingCrystal.vue';
-import RewardChips from './RewardChips.vue';
+import GlassButton from '@/components/common/GlassButton.vue';
+import { rewardEntries } from './rewardEntries';
 import { grantedText } from './rewardText';
 import AchievementsApiService from '@/services/apiServices/AchievementsApiService';
 import { useRewards } from '@/composables/UseRewards';
@@ -17,7 +18,7 @@ import type { LoginCalendarInfo, LoginDayInfo } from '@/models/types/Achievement
 
 // Календарь входов: 28 дней, каждый день подряд — следующая награда, к концу недели и цикла всё лучше.
 // Пропуск обнуляет цикл (сервер: Services/LoginCalendar.cs)
-const { t, te } = useI18n();
+const { t, te, locale } = useI18n();
 const { calendar, setCalendar, refreshAchievements } = useRewards();
 const { set: setResources } = useResources();
 
@@ -87,6 +88,11 @@ onMounted(() => {
 onBeforeUnmount(() => window.clearInterval(ticker));
 
 /* ===== Вид ===== */
+// Сияние недель: 1 — синее, 2 — фиолетовое, 3 — золотое, 4 — красное
+const WEEK_COLORS = ['#60a5fa', '#c084fc', '#fbbf24', '#ef4444'];
+// Остальные дни — нейтральное серое стекло
+const NEUTRAL_COLOR = '#94a3b8';
+
 const weeks = computed(() => {
     const days = calendar.value?.days ?? [];
     const rows: LoginDayInfo[][] = [];
@@ -95,6 +101,10 @@ const weeks = computed(() => {
 });
 
 const canClaim = computed(() => !!calendar.value && !calendar.value.claimedToday);
+
+// Что лежит в награде дня — значки карточки. Опыт не показываем: он идёт вместе с золотом
+const format = (value: number) => value.toLocaleString(locale.value);
+const entriesOf = (day: LoginDayInfo) => rewardEntries(t, day.reward, { rainbowCoins: day.rainbowCoins, elderSeals: day.elderSeals });
 </script>
 
 <template>
@@ -131,28 +141,45 @@ const canClaim = computed(() => !!calendar.value && !calendar.value.claimedToday
 
             <div class="login-grid">
                 <template v-for="(week, w) in weeks" :key="w">
-                    <button
-                        v-for="day in week"
-                        :key="day.day"
-                        type="button"
-                        class="login-day"
-                        :class="{
-                            'login-day-claimed': day.claimed,
-                            'login-day-today': day.today && !day.claimed,
-                            'login-day-big': day.big,
-                        }"
-                        :disabled="!(day.today && canClaim) || busy"
-                        @click="claim"
-                    >
-                        <span class="login-day-number">{{ t('loginCalendar.day', { day: day.day }) }}</span>
-                        <RewardChips class="login-day-reward" compact :reward="day.reward" :rainbow-coins="day.rainbowCoins" :elder-seals="day.elderSeals" />
-                        <span v-if="day.claimed" class="login-day-check"><IconCheck /></span>
-                    </button>
+                    <template v-for="day in week" :key="day.day">
+                        <!-- Полученный день: карточки нет, на её месте вдавленная ячейка с галочкой -->
+                        <div v-if="day.claimed" class="login-slot">
+                            <span class="login-day-check"><IconCheck size="100%" /></span>
+                        </div>
+                        <!-- Кнопка — только день, который можно забрать: на недоступной кнопке звук наведения молчит -->
+                        <component
+                            :is="day.today && canClaim ? 'button' : 'div'"
+                            v-else
+                            :type="day.today && canClaim ? 'button' : undefined"
+                            class="loot-tile login-day"
+                            data-sound-hover="ui_hover_card"
+                            :class="{
+                                'login-day-today': day.today,
+                                'login-day-big': day.big,
+                            }"
+                            :style="{ '--rarity-color': day.big ? WEEK_COLORS[w % WEEK_COLORS.length] : NEUTRAL_COLOR }"
+                            :disabled="day.today && canClaim ? busy : undefined"
+                            @click="day.today && canClaim && claim()"
+                        >
+                            <span v-if="day.big" class="login-day-rays"></span>
+                            <GlassButton tag="span" class="loot-tile-glass login-day-glass">
+                                <span class="login-day-number">{{ t('loginCalendar.day', { day: day.day }) }}</span>
+                                <span class="login-day-rewards" :class="`login-day-rewards-${Math.min(entriesOf(day).length, 3)}`">
+                                    <span v-for="entry in entriesOf(day)" :key="entry.key" class="login-day-entry" v-tooltip="entry.tooltip">
+                                        <span class="login-day-icon"><component :is="entry.icon" size="100%" /></span>
+                                        <span class="login-day-amount" :style="{ color: `color-mix(in srgb, ${entry.color} 40%, #fff)` }">×{{ format(entry.amount) }}</span>
+                                    </span>
+                                </span>
+                            </GlassButton>
+                        </component>
+                    </template>
                 </template>
             </div>
         </template>
     </div>
 </template>
+
+<style scoped src="@/components/inventory/lootTile.css"></style>
 
 <style scoped>
 .login-calendar {
@@ -161,6 +188,7 @@ const canClaim = computed(() => !!calendar.value && !calendar.value.claimedToday
     display: flex;
     flex-direction: column;
     row-gap: 12px;
+    min-height: 0;
     padding: 4px 6px 10px;
     font-family: 'Arial', sans-serif;
     color: #f8fafc;
@@ -228,81 +256,229 @@ const canClaim = computed(() => !!calendar.value && !calendar.value.claimedToday
 }
 
 .login-grid {
+    flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-rows: repeat(4, minmax(72px, 1fr));
+    gap: 12px;
+    padding: 10px;
 }
 
-.login-day {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: space-between;
-    row-gap: 6px;
-    min-height: 84px;
-    padding: 8px 4px;
+/* Карточка дня — как карточка предмета (lootTile.css): металлическая оправа, стекло цвета недели */
+.loot-tile.login-day {
+    --glass-alpha: 18%;
+    z-index: 1;
+    width: auto;
+    min-height: 0;
+    padding: 6px;
     border: none;
-    border-radius: 10px;
-    background: rgba(0, 0, 0, 0.3);
-    box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.6), 0 0 0 1px #64748b;
     color: inherit;
     font: inherit;
     cursor: default;
 }
 
-.login-day-number {
-    color: #cbd5e1;
-    font-size: 11px;
-    font-weight: bold;
-    text-transform: uppercase;
+.loot-tile.login-day::before {
+    padding: 6px;
 }
 
-.login-day-big {
-    background: linear-gradient(to bottom, rgba(245, 158, 11, 0.25), rgba(0, 0, 0, 0.35));
-    box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.6), 0 0 0 2px #f59e0b;
+.loot-tile.login-day:not(.login-day-today):hover {
+    transform: none;
+    box-shadow:
+        0 4px 3px 2px #181717,
+        0 3px 12px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* Последний день недели: стекло плотнее, а под карточкой — подсветка цвета недели.
+   Ореол и медленно вращающиеся лучи лежат позади карточки и выходят за её край; соседние карточки — поверх */
+.loot-tile.login-day-big {
+    --glass-alpha: 40%;
+    z-index: 0;
+    box-shadow:
+        0 4px 3px 2px #181717,
+        0 0 10px 2px color-mix(in srgb, var(--rarity-color) 60%, transparent);
+}
+
+/* Свет под карточкой — того же контура, только больше и размыт. Заливка просвечивает сквозь стекло,
+   и вся карточка горит цветом недели */
+.loot-tile.login-day-big::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--rarity-color) 85%, #fff) 0%, color-mix(in srgb, var(--rarity-color) 60%, transparent) 60%, color-mix(in srgb, var(--rarity-color) 35%, transparent) 100%);
+    box-shadow:
+        0 0 16px 6px var(--rarity-color),
+        0 0 36px 14px color-mix(in srgb, var(--rarity-color) 65%, transparent),
+        0 0 60px 22px color-mix(in srgb, var(--rarity-color) 30%, transparent);
+    pointer-events: none;
+    animation: login-backlight 2.6s ease-in-out infinite;
+}
+
+/* Лучи из-за карточки: медленно вращаются, гаснут к краям */
+.login-day-rays {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 180%;
+    aspect-ratio: 1;
+    z-index: -2;
+    translate: -50% -50%;
+    border-radius: 50%;
+    background: repeating-conic-gradient(from 0deg,
+        color-mix(in srgb, var(--rarity-color) 70%, #fff) 0deg 6deg,
+        transparent 10deg 26deg);
+    -webkit-mask: radial-gradient(closest-side, transparent 42%, #000 55%, transparent 100%);
+    mask: radial-gradient(closest-side, transparent 42%, #000 55%, transparent 100%);
+    opacity: 0.55;
+    pointer-events: none;
+    animation: login-rays 20s linear infinite;
+}
+
+.loot-tile.login-day-today {
+    cursor: pointer;
+    box-shadow:
+        0 4px 3px 2px #181717,
+        0 0 0 2px #fde68a,
+        0 0 16px 3px rgba(253, 224, 71, 0.55);
+    animation: login-pulse 1.4s ease-in-out infinite;
+}
+
+.loot-tile.login-day-today:disabled {
+    cursor: default;
+}
+
+/* Полученный день: пустое вдавленное место из-под карточки, по центру объёмная галочка */
+.login-slot {
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    border-radius: 14px;
+    background: radial-gradient(ellipse at 50% 60%, rgba(22, 101, 52, 0.22) 0%, rgba(0, 0, 0, 0.42) 70%);
+    box-shadow:
+        inset 0 6px 10px rgba(0, 0, 0, 0.85),
+        inset 0 -2px 3px rgba(255, 255, 255, 0.07),
+        inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+        0 1px 0 rgba(255, 255, 255, 0.12);
+    container-type: size;
+}
+
+.loot-tile .login-day-glass {
+    justify-content: center;
+    padding: 4px;
+    /* Значки подстраиваются под размер стекла */
+    container-type: size;
+}
+
+.login-day-number {
+    position: absolute;
+    top: 4px;
+    left: 0;
+    right: 0;
+    color: #e2e8f0;
+    font-size: clamp(9px, 11cqmin, 12px);
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
 }
 
 .login-day-big .login-day-number {
     color: #fde68a;
 }
 
-.login-day-today {
-    cursor: pointer;
-    box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.6), 0 0 0 2px #fde68a, 0 0 16px rgba(253, 224, 71, 0.6);
-    animation: login-pulse 1.4s ease-in-out infinite;
+.login-day-rewards {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    column-gap: 2px;
+    width: 100%;
+    margin-top: clamp(8px, 10cqmin, 14px);
+    --icon-size: min(54cqmin, 64px);
 }
 
-.login-day-today:disabled {
-    cursor: default;
+.login-day-rewards-2 {
+    --icon-size: min(38cqw, 52cqh, 52px);
 }
 
-.login-day-claimed .login-day-reward {
-    opacity: 0.4;
+.login-day-rewards-3 {
+    --icon-size: min(28cqw, 44cqh, 44px);
+}
+
+.login-day-entry {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    row-gap: 2px;
+    min-width: 0;
+}
+
+.login-day-icon {
+    width: var(--icon-size);
+    height: var(--icon-size);
+    filter:
+        drop-shadow(0 1px 0 rgba(0, 0, 0, 0.9))
+        drop-shadow(0 4px 3px rgba(0, 0, 0, 0.6))
+        drop-shadow(0 0 6px color-mix(in srgb, var(--rarity-color) 60%, transparent));
+}
+
+.login-day-icon > :deep(svg) {
+    display: block;
+}
+
+.login-day-amount {
+    font-size: clamp(10px, calc(var(--icon-size) * 0.3), 16px);
+    font-weight: 800;
+    line-height: 1;
+    white-space: nowrap;
 }
 
 .login-day-check {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    font-size: 30px;
+    width: min(58cqmin, 72px);
+    height: min(58cqmin, 72px);
     --split-icon-primary: #4ade80;
-    --split-icon-secondary: #166534;
+    --split-icon-secondary: #16a34a;
+    filter:
+        drop-shadow(0 1px 0 #052e16)
+        drop-shadow(0 -1px 0 rgba(187, 247, 208, 0.7))
+        drop-shadow(0 5px 4px rgba(0, 0, 0, 0.75))
+        drop-shadow(0 0 10px rgba(74, 222, 128, 0.65));
+    animation: login-check-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.login-day-check > :deep(svg) {
+    display: block;
 }
 
 @keyframes login-pulse {
     50% { transform: scale(1.04); }
 }
 
+@keyframes login-backlight {
+    0%, 100% { opacity: 0.8; }
+    50% { opacity: 1; scale: 1.03; }
+}
+
+@keyframes login-rays {
+    to { rotate: 360deg; }
+}
+
+@keyframes login-check-in {
+    from { transform: scale(0.3); opacity: 0; }
+}
+
 @media (max-width: 760px) {
     .login-grid {
-        gap: 4px;
+        gap: 6px;
     }
 
-    .login-day {
-        min-height: 64px;
-        padding: 4px 2px;
+    .loot-tile.login-day,
+    .loot-tile.login-day::before {
+        padding: 4px;
+    }
+
+    .login-day-rays {
+        width: 140%;
     }
 }
 </style>
